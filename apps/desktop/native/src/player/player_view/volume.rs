@@ -25,6 +25,14 @@ pub(super) struct VolumeControl {
 }
 
 impl VolumeControl {
+    pub(super) fn hovered(&self) -> bool {
+        self.hovered
+    }
+
+    pub(super) fn dragging(&self) -> bool {
+        self.drag_track.is_some()
+    }
+
     pub(super) fn reset(&mut self) {
         self.hovered = false;
         self.drag_track = None;
@@ -65,9 +73,9 @@ impl PlayerView {
                 || feedback);
         let animation = motion(
             &mut self.volume_control.motion,
-            self.clock,
+            self.clock.elapsed(),
             revealed,
-            self.reduced_motion,
+            self.reduced_motion || cx.reduce_motion(),
             window,
         );
         let width = if revealed {

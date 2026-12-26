@@ -26,6 +26,8 @@ pub enum Placement {
     Window,
     /// Main player content area, switchable to a playback sidebar.
     Workspace,
+    /// SDK 3.4 host-managed export profile with a guest-provided range.
+    VideoExport,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -36,6 +38,9 @@ pub struct View {
     pub placement: Placement,
     #[serde(default)]
     pub events: Vec<PlaybackEvent>,
+    /// Opt in to locale tags and a read-only refresh when the UI language changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub localized: bool,
 }
 
 impl View {
@@ -44,6 +49,16 @@ impl View {
             semver::Version::parse(&self.minimum_host_version).map_err(|e| e.to_string())?;
         if version < semver::Version::new(2, 1, 0) || version.major > 3 {
             return Err("native views require a 2.x or 3.x host from 2.1.0".into());
+        }
+        if self.localized && version < semver::Version::new(3, 6, 0) {
+            return Err("localized views require host 3.6".into());
+        }
+        if self.placement == Placement::VideoExport
+            && (version < semver::Version::new(3, 4, 0)
+                || !permissions.contains(&Permission::Export)
+                || !permissions.contains(&Permission::PlaybackRead))
+        {
+            return Err("videoExport requires host 3.4, playbackRead and export".into());
         }
         if self.placement == Placement::Workspace && version < semver::Version::new(3, 1, 0) {
             return Err("workspace views require host 3.1".into());
@@ -81,6 +96,7 @@ impl View {
 pub enum ViewEvent {
     #[default]
     Open,
+    LanguageChanged,
     Tool {
         request: crate::ToolRequest,
     },
@@ -109,6 +125,8 @@ pub enum ViewEvent {
 pub struct ViewRequest {
     pub action: String,
     pub chinese: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
     pub event: ViewEvent,
     pub playback: Option<PlaybackContext>,
     pub fields: BTreeMap<String, String>,
@@ -118,9 +136,68 @@ pub struct ViewRequest {
     pub preference: Option<String>,
 }
 
+pub(crate) const LOCALES: [&str; 9] = [
+    "en-US", "zh-CN", "zh-Hant", "ja-JP", "ko-KR", "es-ES", "pt-BR", "fr-FR", "de-DE",
+];
+
+impl ViewRequest {
+    /// Column order for compact guest tables: en, zhCn, zhHant, ja, ko, es, ptBr, fr, de.
+    pub fn language_index(&self) -> usize {
+        LOCALES
+            .iter()
+            .position(|&id| self.language() == id)
+            .unwrap_or_default()
+    }
+
+    pub fn language(&self) -> &str {
+        self.locale
+            .as_deref()
+            .unwrap_or(if self.chinese { "zh-CN" } else { "en-US" })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Component {
+    /// SDK 3.5. Change this opaque key when switching records within one view.
+    FormScope {
+        id: String,
+    },
+    /// Submit and optional clear send one Click. Typing never calls Wasm.
+    Search {
+        id: String,
+        label: String,
+        value: String,
+        submit: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clear: Option<String>,
+    },
+    TextArea {
+        id: String,
+        label: String,
+        value: String,
+    },
+    FieldError {
+        field: String,
+        message: String,
+    },
+    /// Up to four actions in the host footer.
+    ActionBar {
+        items: Vec<ViewAction>,
+    },
+    IconTabs {
+        items: Vec<ViewTab>,
+        active: usize,
+    },
+    /// References two single-line input IDs and one button or footer action.
+    #[serde(rename_all = "camelCase")]
+    TimeRange {
+        start: String,
+        end: String,
+        submit: String,
+        duration_ms: u64,
+        minimum_ms: u64,
+    },
     /// A responsive set of labeled actions with native theme icons.
     Choices {
         title: String,
@@ -180,12 +257,56 @@ pub enum Component {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ClipboardContent {
+    Text {
+        text: String,
+    },
+    Png {
+        base64: String,
+    },
+    /// IDs of this plugin's completed exports in this session.
+    Files {
+        export_ids: Vec<u64>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CacheRequest {
+    Get { key: String },
+    Put { key: String, value: String },
+    Remove { key: String },
+    Clear,
+    Usage,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
 pub enum ViewCommand {
+    /// Host 3.8+. UTF-8 cache scoped to this plugin, never durable preferences.
+    Cache {
+        request: CacheRequest,
+    },
+    StreamCache {
+        request: crate::StreamCacheRequest,
+    },
+    WriteClipboard {
+        content: ClipboardContent,
+    },
     /// API 3, host 3.2+. A click can invoke a declared, local Wasm capability.
     /// Success delivers the validated JSON output in `ViewEvent::Completed.text`.
     CallCapability {
@@ -216,6 +337,9 @@ pub enum ViewCommand {
         milliseconds: u64,
     },
     Transcript,
+    ExportVideo {
+        options: crate::VideoExport,
+    },
     Export {
         start_ms: u64,
         end_ms: u64,
@@ -242,6 +366,9 @@ pub struct ActionChoice {
     pub description: String,
     pub icon: String,
 }
+
+mod forms;
+pub use forms::*;
 
 impl ViewResponse {
     pub fn label(&mut self, text: impl Into<String>) {
@@ -282,33 +409,148 @@ impl ViewResponse {
         let mut inputs = 0;
         let mut has_tabs = false;
         let mut has_page = false;
+        let mut has_scope = false;
+        let mut has_bar = false;
+        let mut has_range = false;
+        let mut field_errors = HashSet::new();
+        let errors_only = !self.components.is_empty()
+            && self
+                .components
+                .iter()
+                .all(|c| matches!(c, Component::FieldError { .. }));
+        if errors_only
+            && (self.command.is_some()
+                || self.save.is_some()
+                || !matches!(request.event, ViewEvent::Click { .. }))
+        {
+            return Err("field errors require a click without commands".into());
+        }
         for component in &self.components {
             let (id, label) = match component {
+                Component::FormScope { id } => {
+                    if std::mem::replace(&mut has_scope, true) || !valid(id) || id.trim().is_empty()
+                    {
+                        return Err("invalid form scope".into());
+                    }
+                    continue;
+                }
+                Component::IconTabs { items, active } => {
+                    if std::mem::replace(&mut has_tabs, true)
+                        || !(2..=5).contains(&items.len())
+                        || *active >= items.len()
+                        || items.iter().any(|tab| {
+                            !crate::manifest::identifier(&tab.id)
+                                || !ids.insert(&tab.id)
+                                || !valid(&tab.label)
+                                || tab.label.trim().is_empty()
+                                || tab.label.chars().count() > 32
+                                || !forms::view_icon(&tab.icon)
+                        })
+                    {
+                        return Err("invalid icon tabs".into());
+                    }
+                    continue;
+                }
+                Component::ActionBar { items } => {
+                    if std::mem::replace(&mut has_bar, true)
+                        || !(1..=4).contains(&items.len())
+                        || items.iter().filter(|a| a.primary).count() > 1
+                        || items.iter().any(|a| {
+                            !crate::manifest::identifier(&a.id)
+                                || !ids.insert(&a.id)
+                                || !valid(&a.label)
+                                || a.label.trim().is_empty()
+                                || a.label.chars().count() > 48
+                                || a.disabled_reason
+                                    .as_deref()
+                                    .is_some_and(|s| !valid(s) || s.trim().is_empty())
+                        })
+                    {
+                        return Err("invalid action bar".into());
+                    }
+                    continue;
+                }
+                Component::TimeRange {
+                    start,
+                    end,
+                    submit,
+                    duration_ms,
+                    minimum_ms,
+                } => {
+                    if std::mem::replace(&mut has_range, true)
+                        || start == end
+                        || *minimum_ms == 0
+                        || *duration_ms == 0
+                        || [start, end].into_iter().any(|key| {
+                            !self
+                                .components
+                                .iter()
+                                .any(|c| matches!(c,Component::Input{id,..} if id==key))
+                        })
+                        || !self.components.iter().any(|c| match c {
+                            Component::Button { id, .. } => id == submit,
+                            Component::ActionBar { items } => items.iter().any(|a| &a.id == submit),
+                            _ => false,
+                        })
+                    {
+                        return Err("invalid time range".into());
+                    }
+                    continue;
+                }
+                Component::FieldError { field, message } => {
+                    if !valid(message)
+                        || message.trim().is_empty()
+                        || !field_errors.insert(field)
+                        || !crate::manifest::identifier(field)
+                        || if errors_only {
+                            !request.fields.contains_key(field)
+                        } else {
+                            !self
+                                .components
+                                .iter()
+                                .any(|c| c.input().is_some_and(|(id, _)| id == field))
+                        }
+                    {
+                        return Err("invalid field error".into());
+                    }
+                    continue;
+                }
+                Component::Search {
+                    id,
+                    label,
+                    value,
+                    submit,
+                    clear,
+                } if value.len() <= 4096 && !value.chars().any(char::is_control) => {
+                    if std::iter::once(submit)
+                        .chain(clear)
+                        .any(|key| !crate::manifest::identifier(key) || !ids.insert(key))
+                    {
+                        return Err("invalid search action".into());
+                    }
+                    inputs += 1;
+                    (id, label)
+                }
+                Component::TextArea { id, label, value }
+                    if value.len() <= 4096
+                        && !value
+                            .chars()
+                            .any(|c| c.is_control() && !matches!(c, '\n' | '\t')) =>
+                {
+                    inputs += 1;
+                    (id, label)
+                }
                 Component::Spotlight {
                     item,
                     summary,
                     action,
                 } => {
                     require(Permission::NativeView)?;
-                    if !crate::manifest::identifier(&item.id)
+                    if !item.valid(512)
                         || !ids.insert(&item.id)
-                        || !valid(&item.title)
-                        || !valid(&item.detail)
                         || !valid(action)
                         || summary.len() > 2048
-                        || summary.chars().any(char::is_control)
-                        || item
-                            .image
-                            .as_deref()
-                            .is_some_and(|i| !crate::manifest::identifier(i))
-                        || item
-                            .play
-                            .as_deref()
-                            .is_some_and(|i| !crate::manifest::identifier(i))
-                        || item
-                            .page
-                            .as_deref()
-                            .is_some_and(|i| !crate::manifest::identifier(i))
+                        || summary.chars().any(|c| c.is_control() && c != '\n')
                     {
                         return Err("invalid spotlight".into());
                     }
@@ -319,20 +561,9 @@ impl ViewResponse {
                 } => {
                     require(Permission::NativeView)?;
                     if items.len() > 24
-                        || items.iter().any(|item| {
-                            !crate::manifest::identifier(&item.id)
-                                || !ids.insert(&item.id)
-                                || !valid(&item.title)
-                                || !valid(&item.detail)
-                                || item.progress > 100
-                                || !valid(&item.badge)
-                                || [&item.image, &item.page, &item.play]
-                                    .into_iter()
-                                    .any(|key| {
-                                        key.as_deref()
-                                            .is_some_and(|v| !crate::manifest::identifier(v))
-                                    })
-                        })
+                        || items
+                            .iter()
+                            .any(|item| !item.valid(512) || !ids.insert(&item.id))
                     {
                         return Err("invalid shelf".into());
                     }
@@ -363,21 +594,7 @@ impl ViewResponse {
                                 || item.title.trim().is_empty()
                                 || !valid(&item.title)
                                 || !valid(&item.description)
-                                || !matches!(
-                                    item.icon.as_str(),
-                                    "folder"
-                                        | "drive"
-                                        | "tv"
-                                        | "stream"
-                                        | "frames"
-                                        | "play"
-                                        | "settings"
-                                        | "category"
-                                        | "bookmark"
-                                        | "search"
-                                        | "home"
-                                        | "plugin"
-                                )
+                                || !forms::view_icon(&item.icon)
                         })
                     {
                         return Err("invalid choices".into());
@@ -542,7 +759,73 @@ impl ViewResponse {
                     return Err("invalid seek position".into());
                 }
             }
+            Some(ViewCommand::Cache { request: op }) => {
+                require(Permission::NativeView)?;
+                require(Permission::Storage)?;
+                if !matches!(request.event, ViewEvent::Click { .. }) {
+                    return Err("cache requires a click".into());
+                }
+                if let CacheRequest::Get { key }
+                | CacheRequest::Put { key, .. }
+                | CacheRequest::Remove { key } = op
+                    && (!(1..=128).contains(&key.len()) || key.chars().any(char::is_control))
+                {
+                    return Err("invalid cache key".into());
+                }
+                if let CacheRequest::Put { value, .. } = op
+                    && value.len() > 16384
+                {
+                    return Err("cache value too large".into());
+                }
+            }
+            Some(ViewCommand::StreamCache { request: operation }) => {
+                require(Permission::NativeView)?;
+                require(Permission::PlaybackRead)?;
+                require(Permission::Export)?;
+                if !matches!(request.event, ViewEvent::Click { .. })
+                    || !request.playback.is_some_and(|p| p.loaded)
+                {
+                    return Err("stream cache requires a click and active media".into());
+                }
+                if let crate::StreamCacheRequest::Save { start_ms, end_ms } = *operation
+                    && !(100..=30000).contains(&end_ms.saturating_sub(start_ms))
+                {
+                    return Err("invalid stream interval".into());
+                }
+            }
+            Some(ViewCommand::WriteClipboard { content }) => {
+                require(Permission::NativeView)?;
+                require(Permission::ClipboardWrite)?;
+                let valid = match content {
+                    ClipboardContent::Text { text } => {
+                        !text.is_empty() && text.len() <= 65536 && !text.contains('\0')
+                    }
+                    ClipboardContent::Png { base64 } => {
+                        !base64.is_empty() && base64.len() <= 262144 && base64.is_ascii()
+                    }
+                    ClipboardContent::Files { export_ids } => {
+                        require(Permission::Export)?;
+                        (1..=16).contains(&export_ids.len())
+                            && export_ids
+                                .iter()
+                                .enumerate()
+                                .all(|(i, id)| *id > 0 && !export_ids[..i].contains(id))
+                    }
+                };
+                if !matches!(request.event, ViewEvent::Click { .. }) || !valid {
+                    return Err("invalid clipboard write".into());
+                }
+            }
             Some(ViewCommand::Transcript) => require(Permission::SubtitleRead)?,
+            Some(ViewCommand::ExportVideo { options }) => {
+                require(Permission::Export)?;
+                require(Permission::PlaybackRead)?;
+                let playback = request
+                    .playback
+                    .filter(|p| p.loaded)
+                    .ok_or("missing video")?;
+                options.bounds(playback.duration_ms)?;
+            }
             Some(ViewCommand::Export {
                 start_ms, end_ms, ..
             }) => {
@@ -599,6 +882,188 @@ pub fn dispatch_view(bytes: &[u8], handle: fn(ViewRequest) -> ViewResponse) -> V
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn language_refresh_has_no_click_or_storage_authority() {
+        let mut request = ViewRequest {
+            chinese: true,
+            ..Default::default()
+        };
+        assert!(
+            serde_json::to_value(&request)
+                .unwrap()
+                .get("locale")
+                .is_none()
+        );
+        assert_eq!(request.language(), "zh-CN");
+        request.event = ViewEvent::LanguageChanged;
+        request.locale = Some("fr-FR".into());
+        assert_eq!(request.language_index(), 7);
+        assert_eq!(
+            serde_json::to_value(&request).unwrap()["event"]["type"],
+            "languageChanged"
+        );
+        let mut response = ViewResponse::default();
+        response.label("Préférences");
+        assert!(response.validate(&request, &[]).is_ok());
+        response.save = Some("changed".into());
+        assert!(response.validate(&request, &[Permission::Storage]).is_err());
+        response.save = None;
+        response.command = Some(ViewCommand::PlayStream {
+            url: "https://example.org/".into(),
+        });
+        assert!(
+            response
+                .validate(&request, &[Permission::OpenStream])
+                .is_err()
+        );
+    }
+
+    fn card_validity(item: serde_json::Value) -> [bool; 3] {
+        [
+            json!({"type":"spotlight", "item":item, "summary":"第一行\n第二行", "action":"播放"}),
+            json!({"type":"shelf", "id":"shelf-0", "title":"继续观看", "landscape":true, "items":[item]}),
+            json!({"type":"page", "page":{"page":"titles", "title":"浏览", "layout":{"type":"list"},
+                "offset":0, "total":1, "items":[item]}}),
+        ]
+        .map(|component| {
+            ViewResponse {
+                components: vec![serde_json::from_value(component).unwrap()],
+                ..Default::default()
+            }
+            .validate(&ViewRequest::default(), &[Permission::NativeView])
+            .is_ok()
+        })
+    }
+
+    #[test]
+    fn media_cards_validate_the_same_progress_badges_and_ids() {
+        let mut item = json!({"id":"item-0", "title":"剧集"});
+        assert_eq!(card_validity(item.clone()), [true; 3]);
+        item["progress"] = json!(100);
+        item["badge"] = json!("✓".repeat(13) + "!");
+        item["image"] = json!("poster-1");
+        item["page"] = json!("open.m1");
+        item["play"] = json!("play.m1");
+        assert_eq!(card_validity(item.clone()), [true; 3]);
+        for (key, value) in [
+            ("progress", json!(101)),
+            ("badge", json!("✓".repeat(14))),
+            ("badge", json!("a\nb")),
+            ("badge", json!(" ")),
+            ("title", json!(" ")),
+            ("detail", json!("a\tb")),
+            ("id", json!("")),
+            ("image", json!("../poster")),
+            ("page", json!("open..m1")),
+            ("play", json!("play 1")),
+        ] {
+            let mut invalid = item.clone();
+            invalid[key] = value;
+            assert_eq!(card_validity(invalid), [false; 3], "{key}");
+        }
+    }
+
+    #[test]
+    fn media_card_detail_limits_remain_specific_to_each_layout() {
+        let check =
+            |n| card_validity(json!({"id":"item-0", "title":"Film", "detail":"a".repeat(n)}));
+        assert_eq!(check(512), [true; 3]);
+        assert_eq!(check(513), [false, false, true]);
+        assert_eq!(check(2048), [false, false, true]);
+        assert_eq!(check(2049), [false; 3]);
+    }
+
+    #[test]
+    fn stream_save_is_click_scoped_and_bounded_even_without_duration() {
+        let input = ViewRequest {
+            event: ViewEvent::Click { id: "save".into() },
+            playback: Some(PlaybackContext {
+                loaded: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let permissions = [
+            Permission::NativeView,
+            Permission::PlaybackRead,
+            Permission::Export,
+        ];
+        let cached = |key: &str, size| ViewResponse {
+            command: Some(ViewCommand::Cache {
+                request: CacheRequest::Put {
+                    key: key.into(),
+                    value: "x".repeat(size),
+                },
+            }),
+            ..Default::default()
+        };
+        let cache_permissions = [Permission::NativeView, Permission::Storage];
+        assert!(
+            cached("id", 16384)
+                .validate(&input, &cache_permissions)
+                .is_ok()
+        );
+        assert!(
+            cached("id", 16385)
+                .validate(&input, &cache_permissions)
+                .is_err()
+        );
+        assert!(cached("id", 1).validate(&input, &permissions).is_err());
+        assert!(cached("", 1).validate(&input, &cache_permissions).is_err());
+        assert!(
+            cached("id", 1)
+                .validate(&ViewRequest::default(), &cache_permissions)
+                .is_err()
+        );
+        let save = |end_ms| ViewResponse {
+            command: Some(ViewCommand::StreamCache {
+                request: crate::StreamCacheRequest::Save {
+                    start_ms: 500,
+                    end_ms,
+                },
+            }),
+            ..Default::default()
+        };
+        assert!(save(4000).validate(&input, &permissions).is_ok());
+        assert!(save(4000).validate(&input, &permissions[..2]).is_err());
+        assert!(
+            save(4000)
+                .validate(&ViewRequest::default(), &permissions)
+                .is_err()
+        );
+        assert!(save(499).validate(&input, &permissions).is_err());
+        assert!(save(30501).validate(&input, &permissions).is_err());
+    }
+
+    #[test]
+    fn clipboard_requires_a_click_and_owned_export_handles() {
+        let click = ViewRequest {
+            event: ViewEvent::Click { id: "copy".into() },
+            ..Default::default()
+        };
+        let grants = [
+            Permission::NativeView,
+            Permission::ClipboardWrite,
+            Permission::Export,
+        ];
+        let files = |export_ids| ViewResponse {
+            command: Some(ViewCommand::WriteClipboard {
+                content: ClipboardContent::Files { export_ids },
+            }),
+            ..Default::default()
+        };
+        let valid = files(vec![1, 2]);
+        assert!(valid.validate(&click, &grants).is_ok());
+        assert!(valid.validate(&click, &grants[..2]).is_err());
+        assert!(valid.validate(&ViewRequest::default(), &grants).is_err());
+        assert!(files(vec![1, 1]).validate(&click, &grants).is_err());
+        assert!(files(vec![0]).validate(&click, &grants).is_err());
+        assert!(
+            serde_json::from_str::<ClipboardContent>(r#"{"kind":"files","paths":["a.txt"]}"#)
+                .is_err()
+        );
+    }
 
     #[test]
     fn bounded_local_calls_require_an_explicit_click() {

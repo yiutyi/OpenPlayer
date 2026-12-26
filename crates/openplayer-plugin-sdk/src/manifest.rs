@@ -4,11 +4,64 @@ use serde::{Deserialize, Serialize};
 
 use crate::{API_VERSION, ImageFormat, RecordingEncoding, RecordingFormat, SubtitleStyleSetting};
 
+/// Manifest text with at least one translation. Empty Rust fields are omitted on the wire.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalizedText {
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub en: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub zh_cn: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub zh_hant: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub ja: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub ko: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub es: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub pt_br: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub fr: String,
+    #[serde(
+        deserialize_with = "translation",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub de: String,
+}
+
+// Distinguish an omitted translation from an explicitly empty JSON string.
+fn translation<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if text.is_empty() {
+        return Err(serde::de::Error::custom("empty translation"));
+    }
+    Ok(text)
 }
 
 impl LocalizedText {
@@ -16,21 +69,62 @@ impl LocalizedText {
         Self {
             en: en.into(),
             zh_cn: zh_cn.into(),
+            ..Self::default()
         }
     }
 
     pub fn get(&self, is_chinese: bool) -> &str {
-        if is_chinese { &self.zh_cn } else { &self.en }
+        self.for_locale(if is_chinese { "zh-CN" } else { "en-US" })
+    }
+
+    /// Prefer the requested locale, then the other Chinese script for Chinese,
+    /// then the first available translation in the order used by `translations`.
+    pub fn for_locale(&self, locale: &str) -> &str {
+        let preferred = match locale {
+            "zh-CN" if self.zh_cn.is_empty() => &self.zh_hant,
+            "zh-CN" => &self.zh_cn,
+            "zh-Hant" if self.zh_hant.is_empty() => &self.zh_cn,
+            "zh-Hant" => &self.zh_hant,
+            "ja-JP" => &self.ja,
+            "ko-KR" => &self.ko,
+            "es-ES" => &self.es,
+            "pt-BR" => &self.pt_br,
+            "fr-FR" => &self.fr,
+            "de-DE" => &self.de,
+            _ => &self.en,
+        };
+        if preferred.is_empty() {
+            self.translations().next().unwrap_or_default()
+        } else {
+            preferred
+        }
+    }
+
+    /// Iterate declared translations in stable fallback order, independent of JSON key order.
+    pub fn translations(&self) -> impl Iterator<Item = &str> {
+        [
+            &self.en,
+            &self.zh_cn,
+            &self.zh_hant,
+            &self.ja,
+            &self.ko,
+            &self.es,
+            &self.pt_br,
+            &self.fr,
+            &self.de,
+        ]
+        .into_iter()
+        .map(String::as_str)
+        .filter(|text| !text.is_empty())
     }
 
     pub(crate) fn valid(&self) -> bool {
         self.valid_with_limit(256)
     }
 
-    fn valid_with_limit(&self, limit: usize) -> bool {
-        [&self.en, &self.zh_cn]
-            .into_iter()
-            .all(|s| human_text(s, limit))
+    pub(crate) fn valid_with_limit(&self, limit: usize) -> bool {
+        let mut translations = self.translations().peekable();
+        translations.peek().is_some() && translations.all(|text| human_text(text, limit))
     }
 }
 
@@ -63,6 +157,8 @@ pub enum Permission {
     MediaList,
     /// Read frame content independently of the ability to save a capture.
     FrameRead,
+    /// Write a bounded item in response to a user click. No clipboard read access.
+    ClipboardWrite,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -99,6 +195,15 @@ pub enum HostAction {
     OpenPanel {
         panel: NativePanel,
     },
+    CaptureFrame {
+        format: ImageFormat,
+        output: crate::CaptureSettings,
+    },
+    RecordVideo {
+        format: RecordingFormat,
+        encoding: RecordingEncoding,
+        output: crate::CaptureSettings,
+    },
     CaptureScreenshot,
     CaptureScreenshotAs {
         format: ImageFormat,
@@ -131,7 +236,9 @@ impl HostAction {
             Self::OpenView { .. } => Permission::NativeView,
             Self::OpenPanel { panel } => panel.permission(),
             Self::OpenStreamDialog => Permission::OpenStream,
-            Self::CaptureScreenshot
+            Self::CaptureFrame { .. }
+            | Self::RecordVideo { .. }
+            | Self::CaptureScreenshot
             | Self::CaptureScreenshotAs { .. }
             | Self::StartRecording { .. }
             | Self::StartRecordingEncoded { .. }
@@ -156,6 +263,10 @@ impl HostAction {
 
     fn validate(&self) -> Result<(), String> {
         match self {
+            Self::CaptureFrame { output, .. } if output.max_fps.is_some() => {
+                Err("Unexpected screenshot frame limit".into())
+            }
+            Self::RecordVideo { output, .. } => output.validate(),
             Self::SetSubtitleScale { scale } => {
                 SubtitleStyleSetting::Scale { value: *scale }.validate()
             }
@@ -231,14 +342,29 @@ pub enum Runtime {
     Wasm,
     Native,
     Service,
+    /// Passive resource payload. Never passed to a guest loader.
+    Theme,
 }
 
 impl Runtime {
     pub const fn extension(self) -> &'static str {
         match self {
+            Self::Theme => "optheme",
             Self::Wasm => "wasm",
             Self::Native => "dll",
-            Self::Service => "exe",
+            Self::Service => {
+                if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                    "linux-x64"
+                } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+                    "linux-arm64"
+                } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+                    "macos-x64"
+                } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+                    "macos-arm64"
+                } else {
+                    "exe"
+                }
+            }
         }
     }
 }
@@ -329,6 +455,15 @@ impl PluginRepository {
     }
 }
 
+const PLUGIN_PLATFORMS: [&str; 6] = [
+    "windows-x64",
+    "windows-arm64",
+    "macos-x64",
+    "macos-arm64",
+    "linux-x64",
+    "linux-arm64",
+];
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginManifest {
@@ -344,8 +479,14 @@ pub struct PluginManifest {
     pub repository: Option<PluginRepository>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<Runtime>,
+    /// Optional target allowlist. Empty leaves only the runtime's platform restrictions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub video_settings: Vec<crate::VideoSetting>,
+    /// Ordered output multipliers for native interpolation. Empty selects the API 2 defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frame_generation_factors: Vec<FrameGenerationFactor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<crate::Setting>,
     /// A monochrome stroke path in a 24 by 24 grid. No markup or external assets.
@@ -389,6 +530,35 @@ pub(crate) fn identifier(text: &str) -> bool {
 }
 
 impl PluginManifest {
+    /// Check a target such as `macos-arm64` against the runtime and package declarations.
+    pub fn supports_platform(&self, target: &str) -> bool {
+        match self.runtime {
+            Some(Runtime::Native) if target != "windows-x64" => return false,
+            // Legacy services have only a Windows PE. Unix modules require explicit opt-in.
+            Some(Runtime::Service)
+                if target != "windows-x64"
+                    && (self.platforms.is_empty()
+                        || !matches!(
+                            target,
+                            "linux-x64" | "linux-arm64" | "macos-x64" | "macos-arm64"
+                        )) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+        self.platforms.is_empty() || self.platforms.iter().any(|platform| platform == target)
+    }
+
+    pub fn interpolation_factors(&self) -> &[FrameGenerationFactor] {
+        use FrameGenerationFactor::*;
+        if self.frame_generation_factors.is_empty() {
+            &[X2, X4, X6]
+        } else {
+            &self.frame_generation_factors
+        }
+    }
+
     pub fn actions_for<'a>(&'a self, ids: &'a [String]) -> impl Iterator<Item = &'a Action> {
         ids.iter()
             .filter_map(|id| self.actions.iter().find(|action| &action.id == id))
@@ -402,7 +572,17 @@ impl PluginManifest {
             return Err("expected a dotted lowercase plugin ID".into());
         }
         semver::Version::parse(&self.version).map_err(|err| err.to_string())?;
-        if !self.name.valid() || !(1..=32).contains(&self.actions.len()) {
+        if self.platforms.len() > PLUGIN_PLATFORMS.len()
+            || self.platforms.iter().enumerate().any(|(i, target)| {
+                !PLUGIN_PLATFORMS.contains(&target.as_str()) || self.platforms[..i].contains(target)
+            })
+        {
+            return Err("expected distinct, supported plugin platforms".into());
+        }
+        if !self.name.valid()
+            || self.actions.len() > 32
+            || (self.actions.is_empty() != (self.runtime == Some(Runtime::Theme)))
+        {
             return Err("expected a localized plugin name and 1–32 actions".into());
         }
         if self
@@ -427,6 +607,32 @@ impl PluginManifest {
             return Err(
                 "expected a GitHub owner, repository and .opplugin.json release asset".into(),
             );
+        }
+        if self.runtime == Some(Runtime::Theme) {
+            self.validate_extensions()?;
+            if self.api_version != crate::API_VERSION_3
+                || self.minimum_host_version.as_deref().is_none_or(|v| {
+                    !semver::Version::parse(v).is_ok_and(|v| v >= semver::Version::new(3, 7, 0))
+                })
+                || self.ai.as_ref().is_some_and(|ai| ai.supported)
+                || !self.permissions.is_empty()
+                || !self.tools.is_empty()
+                || !self.provides.is_empty()
+                || !self.requires.is_empty()
+                || !self.settings.is_empty()
+                || !self.video_settings.is_empty()
+                || !self.media_sources.is_empty()
+                || !self.frame_generation_factors.is_empty()
+                || self.playback_control.is_some()
+                || !self.panel_contributions.is_empty()
+                || self.panel_opacity.is_some()
+                || self.icon_path.is_some()
+            {
+                return Err(
+                    "Themes require API 3, host >= 3.7.0 and no executable contributions".into(),
+                );
+            }
+            return Ok(());
         }
         crate::settings::validate(self)?;
         let service = self.runtime == Some(Runtime::Service);
@@ -470,6 +676,16 @@ impl PluginManifest {
             );
         }
         let mut names = HashSet::new();
+        if !self.frame_generation_factors.is_empty()
+            && (self.runtime != Some(Runtime::Native)
+                || !self.permissions.contains(&Permission::FrameGeneration)
+                || self
+                    .frame_generation_factors
+                    .windows(2)
+                    .any(|pair| pair[0] >= pair[1]))
+        {
+            return Err("expected ascending, distinct native frame generation factors".into());
+        }
         if !self.video_settings.is_empty()
             && (self.runtime != Some(Runtime::Native)
                 || self.video_settings.len() > crate::native::MAX_SETTINGS

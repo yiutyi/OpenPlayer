@@ -5,7 +5,7 @@ use super::{
 };
 use openplayer_plugin_sdk::FrameGenerationFactor;
 use std::sync::Arc;
-pub type VerifiedXeFg = super::native::Provider;
+pub type VerifiedInterpolator = super::native::Provider;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoEffect {
@@ -39,14 +39,15 @@ impl VideoEffect {
 
 #[derive(Clone, Default)]
 pub struct EnhancementConfig {
-    pub frame_generation: Option<(Arc<VerifiedXeFg>, FrameGenerationFactor)>,
+    pub frame_generation: Option<(Arc<VerifiedInterpolator>, FrameGenerationFactor)>,
+    pub interpolation_settings: openplayer_plugin_sdk::native::Settings,
     pub frame_generation_resolution: FrameGenerationResolution,
     pub neural_rendering: Option<Arc<VerifiedNrRuntime>>,
     pub gpus: ComputeGpuPreferences,
 }
 
 impl EnhancementConfig {
-    pub fn frame_generation(&self) -> Option<(&VerifiedXeFg, FrameGenerationFactor)> {
+    pub fn frame_generation(&self) -> Option<(&VerifiedInterpolator, FrameGenerationFactor)> {
         self.frame_generation
             .as_ref()
             .map(|(runtime, factor)| (runtime.as_ref(), *factor))
@@ -54,6 +55,17 @@ impl EnhancementConfig {
 
     pub fn neural_rendering(&self) -> Option<&Arc<VerifiedNrRuntime>> {
         self.neural_rendering.as_ref()
+    }
+
+    /// Composed effects can only supply outputs supported by every active stage.
+    pub fn supports_output(&self, usage: u32) -> bool {
+        (self.frame_generation.is_some() || self.neural_rendering.is_some())
+            && self
+                .frame_generation()
+                .is_none_or(|(p, _)| p.outputs & usage == usage)
+            && self
+                .neural_rendering()
+                .is_none_or(|p| p.outputs & usage == usage)
     }
 
     pub fn contains(&self, effect: VideoEffect) -> bool {

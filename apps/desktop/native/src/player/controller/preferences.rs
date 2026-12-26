@@ -3,9 +3,13 @@ mod legacy_shortcuts;
 
 use std::{collections::BTreeMap, path::PathBuf};
 
+pub(super) const LAYOUT: &str = "emptyWindowLayout";
+pub(super) const APPEARANCE: &str = "nativeThemeChoice";
 pub(super) const ACCENT: &str = "accentOverride";
 pub(super) const LANGUAGE: &str = "languageMode";
 pub(super) const INCOGNITO: &str = "incognitoMode";
+pub(super) const MOUSE: &str = "stageMouseBindings";
+pub(super) const HIDE_DELAY: &str = "playbackControlsIdleSeconds";
 pub(super) const QUIET_KEYBOARD: &str = "quietKeyboardControls";
 pub(super) const TIMELINE_PREVIEW: &str = "timelinePreview";
 pub(super) const TITLEBAR_OPACITY: &str = "titlebarOpacity";
@@ -18,7 +22,9 @@ pub(super) const MEDIA_BROWSER_OPTIONS: &str = "mediaBrowserOptions";
 pub(super) const PLUGIN_DATA: &str = "nativePluginPreferences";
 pub(super) const PLUGIN_ENABLEMENT: &str = "nativePluginEnablement";
 pub(super) const PLUGIN_PLAYBACK_CONTROLS: &str = "nativePluginPlaybackControls";
+pub(super) const MENU: &str = "playerMenuOverrides";
 pub(super) const NATIVE_PLAYBACK_CONTROLS: &str = "hiddenNativePlaybackControls";
+pub(super) const EXPORT_QUEUE: &str = "nativeVideoExportQueue";
 pub(super) const CAPTURE_OPTIONS: &str = "nativeCaptureOptions";
 pub(super) const PICTURE: &str = "nativePicture";
 pub(super) const SUBTITLE_STYLE: &str = "nativeSubtitleStyle";
@@ -26,14 +32,18 @@ pub(super) const FRAME_GENERATION_RESOLUTION: &str = "nativeFrameGenerationResol
 pub(super) const NEURAL_RENDERING: &str = "nativeNeuralRendering";
 pub(super) const COMPUTE_GPUS: &str = "nativeComputeGpus";
 pub(super) const DEFAULT_TITLEBAR_OPACITY: f64 = 0.42;
-pub(super) const DEFAULT_TRANSPORT_OPACITY: f64 = 0.54;
+pub(super) const DEFAULT_TRANSPORT_OPACITY: f64 = 0.70;
 
 const FIT_WINDOW: (&str, &str) = ("fitWindowToVideo", "Ctrl+H");
 
 const MONITOR: (&str, &str) = ("performanceMonitor", "Ctrl+Shift+P");
-pub(super) const DEFAULT_CHORDS: [(&str, &str); 14 + cfg!(windows) as usize] = [
-    #[cfg(windows)]
+pub(super) const DEFAULT_CHORDS: [(&str, &str);
+    15 + 2 * cfg!(all(windows, target_arch = "x86_64")) as usize] = [
     MONITOR,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    ("toggleFrameGeneration", ""),
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    ("toggleNeuralRendering", ""),
     ("openMedia", "Ctrl+O"),
     ("togglePlayback", "Space"),
     ("restart", "R"),
@@ -53,6 +63,7 @@ pub(super) const DEFAULT_CHORDS: [(&str, &str); 14 + cfg!(windows) as usize] = [
 pub(super) fn default_chords() -> BTreeMap<String, String> {
     DEFAULT_CHORDS
         .into_iter()
+        .filter(|(_, chord)| !chord.is_empty())
         .map(|(action, chord)| (action.to_owned(), chord.to_owned()))
         .collect()
 }
@@ -62,9 +73,6 @@ fn decode_chords(value: &str) -> BTreeMap<String, String> {
         return default_chords();
     };
     for (action, chord) in [FIT_WINDOW, MONITOR] {
-        if !cfg!(windows) && action == MONITOR.0 {
-            continue;
-        }
         // Older native profiles have no entry for the new action. A saved null is an explicit unbind.
         if !stored.contains_key(action)
             && !stored.values().any(|value| value.as_deref() == Some(chord))
@@ -84,13 +92,28 @@ fn encode_chords(bindings: &BTreeMap<String, String>) -> serde_json::Result<Stri
         .map(|(action, chord)| (action.as_str(), Some(chord.as_str())))
         .collect();
     stored.entry(FIT_WINDOW.0).or_insert(None);
-    #[cfg(windows)]
     stored.entry(MONITOR.0).or_insert(None);
     serde_json::to_string(&stored)
 }
 
+fn smoke_profile() -> Option<std::ffi::OsString> {
+    let configured = std::env::var_os("OPENPLAYER_WINDOWS_SMOKE_PROFILE");
+    #[cfg(windows)]
+    if configured.is_none() {
+        // Explorer cannot forward test environment variables. The full path
+        // is still checked against this user's data directory at startup.
+        let mut args = std::env::args_os().skip(1);
+        if args.next()?.to_str()? == "--mcp-launch" {
+            let path = PathBuf::from(args.next()?);
+            let folder = path.parent()?.file_name()?.to_str()?;
+            return openplayer_control::smoke_suffix(folder).map(Into::into);
+        }
+    }
+    configured
+}
+
 pub(super) fn storage_directory() -> PathBuf {
-    let profile = match std::env::var_os("OPENPLAYER_WINDOWS_SMOKE_PROFILE") {
+    let profile = match smoke_profile() {
         Some(value) => match value.to_str() {
             Some(name)
                 if !name.is_empty()
@@ -135,9 +158,13 @@ impl Preferences {
             &self.path,
             [
                 ACCENT,
+                APPEARANCE,
+                LAYOUT,
                 LANGUAGE,
                 INCOGNITO,
                 QUIET_KEYBOARD,
+                MOUSE,
+                HIDE_DELAY,
                 TIMELINE_PREVIEW,
                 TITLEBAR_OPACITY,
                 TRANSPORT_OPACITY,
@@ -149,7 +176,9 @@ impl Preferences {
                 PLUGIN_ENABLEMENT,
                 PLUGIN_DATA,
                 PLUGIN_PLAYBACK_CONTROLS,
+                MENU,
                 NATIVE_PLAYBACK_CONTROLS,
+                EXPORT_QUEUE,
                 CAPTURE_OPTIONS,
                 PICTURE,
                 SUBTITLE_STYLE,
@@ -169,7 +198,7 @@ impl Preferences {
             return decode_chords(value);
         }
         #[cfg(windows)]
-        if std::env::var_os("OPENPLAYER_WINDOWS_SMOKE_PROFILE").is_none()
+        if smoke_profile().is_none()
             && let Some(path) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         {
             let source = path.join(r"dev.openplayer.app\EBWebView\Default\Local Storage\leveldb");
@@ -228,6 +257,17 @@ mod tests {
         bindings.insert(id.into(), "Ctrl+Shift+I".into());
         assert_eq!(decode_chords(&encode_chords(&bindings).unwrap()), bindings);
         assert!(!default_chords().contains_key(id));
+    }
+
+    #[test]
+    fn performance_monitor_preserves_shortcut_conflicts_and_explicit_unbinds() {
+        assert_eq!(default_chords()[MONITOR.0], MONITOR.1);
+        assert_eq!(decode_chords("{}")[MONITOR.0], MONITOR.1);
+        let conflict = decode_chords(r#"{"openMedia":"Ctrl+Shift+P"}"#);
+        assert!(!conflict.contains_key(MONITOR.0));
+        let mut reset = default_chords();
+        reset.remove(MONITOR.0);
+        assert_eq!(decode_chords(&encode_chords(&reset).unwrap()), reset);
     }
 
     #[test]

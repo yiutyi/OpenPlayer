@@ -35,6 +35,9 @@ pub struct Provider {
     entry: Entry,
     stage: u32,
     directory: Vec<u16>,
+    pub sequence: bool,
+    pub(crate) outputs: u32,
+    factors: u32,
 }
 
 impl Provider {
@@ -125,6 +128,12 @@ impl Provider {
         if crate::xefg::trace_enabled() {
             eprintln!("Verified {stage} provider");
         }
+        if stage == native::INTERPOLATOR {
+            ensure!(
+                matches!(info.result, 0 | native::TEXTURE_SEQUENCE) && info.value & !0b1111100 == 0,
+                "Invalid interpolation capabilities"
+            );
+        }
         let entry = if let Some(module) = pending {
             // Concurrent verification of the same bytes must retain only one
             // reference. Always use the winning module's address.
@@ -138,10 +147,27 @@ impl Provider {
         Ok(Self {
             entry,
             stage,
+            sequence: info.result == native::TEXTURE_SEQUENCE,
+            outputs: native::output::available(stage, info.result, info.enabled),
+            factors: if info.value == 0 {
+                0b1010100
+            } else {
+                info.value
+            },
             directory: directory.as_os_str().encode_wide().collect(),
         })
     }
 
+    pub(crate) fn adapter(&self, source: u64) -> Result<u64> {
+        let mut call = Call::new(op::ADAPTER);
+        call.stage = self.stage;
+        call.parameters = source.to_le_bytes();
+        invoke(self.entry, &mut call)?;
+        Ok(u64::from_le_bytes(call.parameters))
+    }
+    pub fn supports_factor(&self, factor: openplayer_plugin_sdk::FrameGenerationFactor) -> bool {
+        self.factors & (1 << factor.multiplier()) != 0
+    }
     pub(super) fn start(&self, mut call: Call) -> Result<Session> {
         call.stage = self.stage;
         call.directory = self.directory.as_ptr();

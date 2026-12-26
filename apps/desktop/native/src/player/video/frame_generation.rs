@@ -3,8 +3,8 @@ use anyhow::{Context, Result, ensure};
 use gpui::{Bounds, DevicePixels, Window};
 use openplayer_plugin_sdk::FrameGenerationFactor;
 use openplayer_video_effects::{
-    EnhancementConfig, FrameGenerationResolution, NeuralRenderingParameters, SourcePacing,
-    XeFgSurface,
+    EnhancementConfig, EnhancementSurface, FrameGenerationResolution, NeuralRenderingParameters,
+    SourcePacing,
 };
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -17,6 +17,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 pub(in crate::player) struct EnhancementPlayback {
     pub options: [openplayer_plugin_sdk::native::Settings; 2],
     pub advancing: bool,
+    pub capture_clock: Option<std::sync::Arc<libmpv2::Mpv>>,
     pub generation: u64,
     // Inverting a rounded frame interval can make an equal NR cap appear lower.
     pub source_fps: f32,
@@ -65,12 +66,13 @@ fn generation_frame(
 }
 
 pub(in crate::player) struct EnhancementSession {
-    surface: XeFgSurface,
+    surface: EnhancementSurface,
     config: EnhancementConfig,
     bounds: Bounds<DevicePixels>,
     generation: Option<u64>,
     timeline_interrupted: bool,
     retry_frame: bool,
+    snapshot_requested: bool,
     pacing: SourcePacing,
     last_generated: Option<Instant>,
     applied: [openplayer_plugin_sdk::native::Settings; 2],
@@ -94,7 +96,7 @@ pub(in crate::player) struct EnhancementInitialization {
 impl EnhancementInitialization {
     pub(in crate::player) fn build(&self, config: EnhancementConfig) -> Result<EnhancementSession> {
         let size = self.bounds.size;
-        let surface = XeFgSurface::new(
+        let surface = EnhancementSurface::new(
             HWND(self.hwnd as *mut _),
             &self.device,
             &self.immediate,
@@ -102,6 +104,9 @@ impl EnhancementInitialization {
             [size.width.0 as u32, size.height.0 as u32],
         )
         .context("initialize enhanced video presentation")?;
+        let warmed = config
+            .frame_generation()
+            .is_some_and(|(runtime, _)| runtime.sequence);
         Ok(EnhancementSession {
             surface,
             config,
@@ -109,13 +114,14 @@ impl EnhancementInitialization {
             generation: None,
             timeline_interrupted: false,
             retry_frame: false,
+            snapshot_requested: false,
             pacing: SourcePacing::default(),
             last_generated: None,
             applied: Default::default(),
             last_drawn_multiplier: None,
             last_rendered_controls: None,
             monitor_refresh: None,
-            warmed: false,
+            warmed,
             show_after_present: false,
             profiling: false,
             source_frames: 0,
@@ -192,7 +198,7 @@ impl Drop for EnhancementSession {
     fn drop(&mut self) {
         if self.config.frame_generation.is_some() {
             eprintln!(
-                "XeMFG session ended: {} source frames, {} additional frames queued",
+                "Frame generation session ended: {} source frames, {} additional frames queued",
                 self.source_frames, self.additional_frames
             );
         }
@@ -206,6 +212,22 @@ pub(super) struct Warmup {
 }
 
 impl VideoRenderer {
+    pub(in crate::player) fn capture_enhanced(
+        &mut self,
+        once: bool,
+        max_fps: Option<u32>,
+        paused: bool,
+    ) -> Result<openplayer_video_effects::OutputStream> {
+        let session = self
+            .enhancement
+            .as_mut()
+            .context("No enhanced video output")?;
+        let stream = session.surface.capture_output(once, max_fps)?;
+        // Force a redraw for a paused screenshot while retaining cached NR output.
+        session.snapshot_requested |= once && paused;
+        Ok(stream)
+    }
+
     #[cfg(test)]
     pub(in crate::player) fn subtitle_pixels(&self) -> Result<(usize, usize)> {
         let session = self
@@ -251,7 +273,7 @@ impl VideoRenderer {
                     let status = session.surface.present(frame_ms, true, true, true)?;
                     ensure!(
                         status.frame_generation_result >= 0,
-                        "XeMFG warmup failed ({})",
+                        "Interpolation warmup failed ({})",
                         status.frame_generation_result
                     );
                     session.warmed = true;
@@ -261,7 +283,7 @@ impl VideoRenderer {
                 })();
                 let _ = sender.send(work);
             })
-            .context("start XeMFG warmup")?;
+            .context("start Interpolation warmup")?;
         self.warming = Some(Warmup {
             config,
             started: Instant::now(),
@@ -319,7 +341,7 @@ impl VideoRenderer {
             .show(window, session.surface.composition_chain())
             .context("show enhanced video surface")?;
         if let Some((_, factor)) = session.config.frame_generation() {
-            eprintln!("CUDA XeMFG {}× enabled", factor.multiplier());
+            eprintln!("Frame generation {}× enabled", factor.multiplier());
         }
         if session.config.neural_rendering().is_some() {
             eprintln!("DLSS NR enabled");
@@ -362,13 +384,13 @@ impl VideoRenderer {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     ensure!(
                         job.started.elapsed() < Duration::from_secs(8),
-                        "XeMFG warmup timed out"
+                        "Interpolation warmup timed out"
                     );
                     self.draw(window)?;
                     self.retry_requested = true;
                     return Ok(None);
                 }
-                Err(_) => anyhow::bail!("XeMFG warmup worker exited"),
+                Err(_) => anyhow::bail!("Interpolation warmup worker exited"),
             }
         }
         let bounds = self.output_bounds(window);
@@ -453,6 +475,7 @@ impl VideoRenderer {
         let controls_pending =
             changed || (nr_active && generation.last_rendered_controls != Some(controls));
         if !updated
+            && !generation.snapshot_requested
             && !reset
             && !generation.retry_frame
             && !generation.pacing.retrying()
@@ -495,7 +518,15 @@ impl VideoRenderer {
             generation.pacing.blocked();
             if generation.pacing.defer_once(
                 now,
-                disposable_update && factor.is_some() && nr_active && new_frame && !factor_changed,
+                disposable_update
+                    && factor.is_some()
+                    && new_frame
+                    && !factor_changed
+                    && (nr_active
+                        || generation
+                            .config
+                            .frame_generation()
+                            .is_some_and(|(provider, _)| provider.sequence)),
             ) {
                 // A short presentation backlog often clears before the next source frame.
                 // Return to GPUI instead of waiting on the GPU or discarding the frame.
@@ -538,6 +569,12 @@ impl VideoRenderer {
             self.warm_first_pair(window, frame_ms)?;
             return Ok(None);
         }
+        if let Some(mpv) = playback.capture_clock {
+            generation
+                .surface
+                .capture_position(|| mpv.get_property::<f64>("time-pos").ok());
+        }
+        generation.snapshot_requested = false;
         let start = self.metrics.as_ref().map(|_| Instant::now());
         let status = generation
             .surface
@@ -573,7 +610,7 @@ impl VideoRenderer {
         if generate {
             ensure!(
                 status.frame_generation_result >= 0,
-                "XeMFG returned interpolation error {}",
+                "Provider returned interpolation error {}",
                 status.frame_generation_result
             );
             if status.generation_enabled && status.frames_presented > 1 {

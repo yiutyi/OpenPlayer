@@ -15,6 +15,32 @@ pub struct Settings {
 pub const ABI: u32 = 0x0002_0001;
 pub const FILTER: u32 = 1;
 pub const INTERPOLATOR: u32 = 2;
+/// DESCRIBE.result for a provider that supplies a sequence of textures.
+/// Zero preserves the original swap-chain contract.
+pub const TEXTURE_SEQUENCE: i32 = 1;
+/// Optional DESCRIBE.enabled mask. The high bit distinguishes an explicit
+/// playback-only declaration from an older provider that left this field zero.
+pub mod output {
+    pub const DECLARED: u32 = 1 << 31;
+    pub const SCREENSHOT: u32 = 1;
+    pub const RECORDING: u32 = 2;
+    pub const OFFLINE: u32 = 4;
+    pub const ALL: u32 = SCREENSHOT | RECORDING | OFFLINE;
+
+    pub fn available(stage: u32, delivery: i32, mask: u32) -> u32 {
+        if stage != super::FILTER
+            && !(stage == super::INTERPOLATOR && delivery == super::TEXTURE_SEQUENCE)
+        {
+            return 0;
+        }
+        if mask & DECLARED == 0 {
+            ALL
+        } else {
+            mask & ALL
+        }
+    }
+}
+
 pub const RGBA8: u32 = 28;
 pub const OK: i32 = 0;
 pub const ERROR: i32 = -1;
@@ -39,6 +65,15 @@ pub mod op {
     pub const PRESENT_ID: u32 = 12;
     pub const STATUS: u32 = 13;
     pub const CONFIGURE: u32 = 14;
+    /// Consume a borrowed RGBA8 D3D12 input on the CREATE queue. Return
+    /// 1 (seed) or the requested factor in value, including the final original.
+    pub const INTERPOLATE: u32 = 15;
+    /// Copy zero-based value into borrowed input (current back buffer).
+    /// Leave it in PRESENT state. The host handles pacing and Present.
+    pub const COPY_FRAME: u32 = 16;
+    /// Optional texture-provider adapter selection. parameters holds the
+    /// D3D11 adapter LUID in little endian on input and the preferred LUID on output.
+    pub const ADAPTER: u32 = 17;
 }
 
 #[repr(C)]
@@ -121,6 +156,18 @@ impl Call {
 /// Implementations must respect the COM ownership contract and queue lifetime.
 pub unsafe trait Provider: Sized + Send {
     const STAGE: u32;
+    const DELIVERY: i32 = 0;
+    /// Bit n advertises n×. Zero selects the API 2 defaults.
+    const FACTORS: u32 = 0;
+    /// Supported uses of the provider's output textures. Set to zero for playback only.
+    const OUTPUTS: u32 = if Self::STAGE == FILTER || Self::DELIVERY == TEXTURE_SEQUENCE {
+        output::ALL
+    } else {
+        0
+    };
+    fn adapter(source: u64) -> Result<u64, Self::Error> {
+        Ok(source)
+    }
     type Error: std::fmt::Display;
     /// # Safety
     /// Supplied pointers must match the CREATE contract for the stage.
@@ -147,12 +194,19 @@ pub unsafe fn dispatch<P: Provider>(raw: *mut Call) -> i32 {
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if c.op == op::DESCRIBE {
             c.stage = P::STAGE;
+            c.result = P::DELIVERY;
+            c.value = P::FACTORS;
+            c.enabled = output::DECLARED | P::OUTPUTS;
             return OK;
         }
         if c.stage != P::STAGE {
             return UNSUPPORTED;
         }
         let result = match c.op {
+            op::ADAPTER if P::DELIVERY == TEXTURE_SEQUENCE && c.session.is_null() => {
+                P::adapter(u64::from_le_bytes(c.parameters))
+                    .map(|id| c.parameters = id.to_le_bytes())
+            }
             op::CREATE if c.session.is_null() => unsafe { P::create(c) }.map(|p| {
                 c.session = Box::into_raw(Box::new(p)).cast();
             }),
@@ -194,6 +248,49 @@ macro_rules! export_video_provider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Texture;
+    unsafe impl Provider for Texture {
+        const STAGE: u32 = INTERPOLATOR;
+        const DELIVERY: i32 = TEXTURE_SEQUENCE;
+        const FACTORS: u32 = (1 << 2) | (1 << 3) | (1 << 4);
+        type Error = &'static str;
+        unsafe fn create(_: &Call) -> Result<Self, Self::Error> {
+            Ok(Self)
+        }
+        unsafe fn process(&mut self, _: &mut Call) -> Result<(), Self::Error> {
+            Err("unexpected call")
+        }
+    }
+    #[test]
+    fn texture_discovery_and_adapter_selection_do_not_create_sessions() {
+        let mut c = Call::new(op::DESCRIBE);
+        assert_eq!(unsafe { dispatch::<Texture>(&mut c) }, OK);
+        assert_eq!(
+            (c.stage, c.result, c.value),
+            (INTERPOLATOR, TEXTURE_SEQUENCE, 28)
+        );
+        assert_eq!(c.enabled, output::DECLARED | output::ALL);
+        c.op = op::ADAPTER;
+        let luid = 0xabcd01234567u64;
+        c.parameters = luid.to_le_bytes();
+        assert_eq!(unsafe { dispatch::<Texture>(&mut c) }, OK);
+        assert_eq!(u64::from_le_bytes(c.parameters), luid);
+        assert!(c.session.is_null());
+        c.op = op::INTERPOLATE;
+        assert_eq!(unsafe { dispatch::<Texture>(&mut c) }, ERROR);
+    }
+    #[test]
+    fn export_permissions_cannot_grant_a_proxy_readable_frames() {
+        use output::*;
+        assert_eq!(available(INTERPOLATOR, 0, DECLARED | ALL), 0);
+        assert_eq!(available(INTERPOLATOR, TEXTURE_SEQUENCE, 0), ALL);
+        assert_eq!(available(FILTER, 0, DECLARED), 0);
+        assert_eq!(
+            available(FILTER, 0, DECLARED | SCREENSHOT | 0x100),
+            SCREENSHOT
+        );
+        assert_eq!(available(FILTER, 0, 0), ALL);
+    }
     struct Pass;
     unsafe impl Provider for Pass {
         const STAGE: u32 = FILTER;

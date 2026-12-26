@@ -9,6 +9,8 @@ param(
     [int]$NeuralGpu = -1,
     [int]$GenerationGpu = -1,
     [string]$Example,
+    [string]$Interpolator,
+    [switch]$DebugBuild,
     [securestring]$TranslationToken,
     [switch]$DownloadSpeech,
     [string]$SpeechArchive,
@@ -20,10 +22,22 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run on Windows with the native effects runtimes.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $mediaPath = (Resolve-Path -LiteralPath $Media).Path
-$needsRuntime = $Cases -notin @("memory","audio-meter","audio-focus","audio-inactive","background","background-default","plugins","native","high-depth","picture250","presentation250","extensions","disclosure","studio","workspace310")
+$needsRuntime = $Cases -notin @("interaction","text-fields","memory","audio-meter","audio-focus","audio-inactive","background","background-default","plugins","native","high-depth","picture250","presentation250","extensions","disclosure","studio","panel-open","panel-idle","workspace310")
 $studioEffects = $Cases -eq 'studio' -and $env:OPENPLAYER_TEST_SUBTITLE_LAYER
 $needsRuntime = $needsRuntime -or $studioEffects
-$runtimePath = if ($needsRuntime) { (Resolve-Path -LiteralPath $Runtimes).Path }
+$provider = if ($Interpolator) {
+    $package = (Resolve-Path -LiteralPath $Interpolator).Path
+    $files = @(Get-ChildItem -LiteralPath $package -Filter '*.opplugin.json' -File)
+    if ($files.Count -ne 1) { throw 'Use a directory containing one staged frame provider.' }
+    $manifest = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+    if ($manifest.runtime -ne 'native' -or $manifest.permissions -notcontains 'frameGeneration') {
+        throw 'Expected a native interpolation package'
+    }
+    $files[0].Name -replace '\.opplugin\.json$', ''
+}
+$needsXe = $needsRuntime -and (!$Interpolator -or $provider -eq 'xefg' -or $Cases -eq 'providers')
+$needsNr = $needsRuntime -and ($studioEffects -or $Cases -match '(^|,)(nr\d+|rapid|loop|providers)')
+$runtimePath = if ($needsXe -or $needsNr) { (Resolve-Path -LiteralPath $Runtimes).Path }
 $mpv = (Resolve-Path "$root/vendor/native/mpv/windows-x64").Path
 $lab = (New-Item -ItemType Directory -Path "$root/target/xe-stack-bench" -Force).FullName
 $run = (New-Item -ItemType Directory -Path "$lab/$([guid]::NewGuid().ToString('N'))").FullName
@@ -35,6 +49,30 @@ if ($needsRuntime -or $Cases -in 'plugins','disclosure','extensions') {
     Get-ChildItem -LiteralPath $fixtures -File |
         Where-Object { !$studioEffects -or $_.Name -match '^(dlssnr|xefg)\.' } |
         Copy-Item -Destination $plugins.FullName
+}
+if ($Interpolator) {
+    foreach ($file in "$provider.opplugin.json","$provider.dll") {
+        Copy-Item -LiteralPath "$package/$file" -Destination "$plugins/$file" -Force
+    }
+    if ($manifest.ai.supported) {
+        if ($manifest.ai.skill -ne "skills/$provider/SKILL.md") { throw 'Unexpected Skill path' }
+        New-Item -ItemType Directory -Force -Path "$plugins/skills/$provider" | Out-Null
+        Copy-Item -LiteralPath "$package/skills/$provider/SKILL.md" -Destination "$plugins/skills/$provider/"
+    }
+}
+if ($Cases -in 'panel-open','panel-idle') {
+    if (!$Example) { throw 'Supply -Example with the directory of trusted Windows .opplugin packages.' }
+    $plugins = Join-Path (Split-Path $profile) 'plugins'
+    foreach ($id in 'ai-subtitles','dlssnr','lsfg4','xefg') {
+        Expand-Archive -LiteralPath (Join-Path $Example "$id.opplugin") -DestinationPath (Join-Path $plugins "package-$id")
+    }
+}
+if ($Cases -eq 'plugins' -and $Example) {
+    $source = (Resolve-Path -LiteralPath $Example).Path
+    New-Item -ItemType Directory -Force -Path "$plugins/skills/segment-export" | Out-Null
+    foreach ($file in 'segment-export.opplugin.json','segment-export.wasm','skills/segment-export/SKILL.md') {
+        Copy-Item -LiteralPath "$source/$file" -Destination "$plugins/$file" -Force
+    }
 }
 if ($Cases -eq 'extensions') {
     if (!$Example) { throw 'Supply -Example with the local inspector package directory.' }
@@ -62,9 +100,21 @@ if ($Cases -eq 'native') {
     }
 }
 foreach ($lib in 'xefg/libxess_fg.dll', 'xefg/libxell.dll', 'dlssnr/nvngx_dlssnr.dll') {
-    if (!$needsRuntime) { break }
+    if ($lib.StartsWith('xefg/') -and !$needsXe) { continue }
+    if ($lib.StartsWith('dlssnr/') -and !$needsNr) { continue }
     New-Item -ItemType Directory -Force -Path (Split-Path "$profile/$lib") | Out-Null
     Copy-Item -LiteralPath "$runtimePath/$lib" -Destination "$profile/$lib"
+    if ((Get-FileHash -LiteralPath "$runtimePath/$lib").Hash -ne (Get-FileHash -LiteralPath "$profile/$lib").Hash) {
+        throw "Runtime copy differs from source: $lib. Check $run before measuring."
+    }
+}
+if ($Cases -eq 'providers-recover') {
+    # Pass file discovery but force the vendor's size check to fail at CREATE.
+    if ($provider -ne 'lsfg4') { throw 'Use -Interpolator <staged LSFG4 directory>' }
+    New-Item -ItemType Directory -Path "$profile/xefg" | Out-Null
+    foreach ($file in 'libxess_fg.dll','libxell.dll') {
+        New-Item -ItemType File -Path "$profile/xefg/$file" | Out-Null
+    }
 }
 New-Item -ItemType Directory -Force -Path "$run/roaming" | Out-Null
 New-Item -ItemType Directory -Path "$run/local" | Out-Null
@@ -77,8 +127,9 @@ try {
     }
     $env:OPENPLAYER_MPV_DIR = $mpv
     $env:PATH = "$mpv;$env:PATH"
-    $env:RUSTFLAGS = '-Ctarget-feature=+crt-static'
-    $output = cargo test --locked --release -p openplayer-desktop --lib --no-run --message-format=json
+    $mode = @('--release')
+    if ($DebugBuild) { $mode = @() } else { $env:RUSTFLAGS = '-Ctarget-feature=+crt-static' }
+    $output = cargo test --locked @mode -p openplayer-desktop --lib --no-run --message-format=json
     if ($LASTEXITCODE) { throw "Build failed. $output" }
     $binary = $output | ForEach-Object { ($_ | ConvertFrom-Json).executable } |
         Where-Object { $_ } | Select-Object -Last 1
@@ -92,6 +143,7 @@ try {
     $start.Environment['APPDATA'] = "$run/roaming"
     $start.Environment['LOCALAPPDATA'] = "$run/local"
     $start.Environment['OPENPLAYER_WINDOWS_SMOKE_PROFILE'] = 'cadence'
+    if ($Interpolator) { $start.Environment['OPENPLAYER_BENCH_INTERPOLATOR'] = $manifest.id }
     $start.Environment['OPENPLAYER_BENCH_MEDIA'] = $mediaPath
     $start.Environment['OPENPLAYER_BENCH_CASE'] = $Cases
     $start.Environment['OPENPLAYER_BENCH_WIDTH'] = "$Width"

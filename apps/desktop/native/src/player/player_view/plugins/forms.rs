@@ -82,20 +82,21 @@ pub(super) fn preferences(controller: &Controller, m: &PluginManifest) -> Values
 }
 
 // API 2.0 panels shipped before declarative forms. Keep their original bindings.
-fn legacy_style() -> Vec<Setting> {
+static LEGACY_STYLE: std::sync::LazyLock<Vec<Setting>> = std::sync::LazyLock::new(|| {
     let values =
         serde_json::to_value(crate::player::subtitle_style::SubtitleStyle::default()).unwrap();
     let mut result = vec![];
-    for (id, en, zh) in [
-        ("font", "Font", "字体"),
-        ("fontSize", "Size", "字号"),
-        ("scale", "Scale", "缩放"),
-        ("letterSpacing", "Spacing", "字间距"),
-        ("position", "Position", "位置"),
-        ("textColor", "Color", "颜色"),
-        ("outline", "Outline", "描边"),
-        ("shadow", "Shadow", "阴影"),
+    for (id, key) in [
+        ("font", "plugins.subtitleFont"),
+        ("fontSize", "plugins.subtitleFontSize"),
+        ("scale", "plugins.subtitleScale"),
+        ("letterSpacing", "plugins.subtitleSpacing"),
+        ("position", "plugins.subtitlePosition"),
+        ("textColor", "plugins.subtitleColor"),
+        ("outline", "plugins.subtitleOutline"),
+        ("shadow", "plugins.subtitleShadow"),
     ] {
+        let label = |language| locale::label(language, key).to_owned();
         let widget = match id {
             "font" => Widget::Font,
             "textColor" => Widget::Color { presets: vec![] },
@@ -117,7 +118,17 @@ fn legacy_style() -> Vec<Setting> {
         };
         result.push(Setting {
             id: id.into(),
-            label: LocalizedText::new(en, zh),
+            label: LocalizedText {
+                en: label("en-US"),
+                zh_cn: label("zh-CN"),
+                zh_hant: label("zh-Hant"),
+                ja: label("ja-JP"),
+                ko: label("ko-KR"),
+                es: label("es-ES"),
+                pt_br: label("pt-BR"),
+                fr: label("fr-FR"),
+                de: label("de-DE"),
+            },
             binding: Binding::SubtitleStyle,
             widget,
             default: scalar(&values[id]),
@@ -125,7 +136,7 @@ fn legacy_style() -> Vec<Setting> {
         });
     }
     result
-}
+});
 fn scalar(v: &Value) -> String {
     v.as_str()
         .map(str::to_string)
@@ -208,7 +219,10 @@ impl PlayerView {
                             .filter_map(Family::fallback)
                             .collect();
                     }
-                    let zh = locale::resolve_language(&v.ui.language) == "zh-CN";
+                    let zh = matches!(
+                        locale::resolve_language(&v.ui.language),
+                        "zh-CN" | "zh-Hant"
+                    );
                     fonts.sort_unstable_by(|a, b| {
                         (zh && !a.chinese, &a.name).cmp(&(zh && !b.chinese, &b.name))
                     });
@@ -239,10 +253,8 @@ impl PlayerView {
             return;
         };
         let active = self.plugins.active_track_plugin.as_deref() == Some(owner);
-        let fallback;
         let fields = if m.settings.is_empty() && active {
-            fallback = legacy_style();
-            &fallback
+            &*LEGACY_STYLE
         } else {
             &m.settings
         };
@@ -280,10 +292,8 @@ impl PlayerView {
         } else {
             Binding::Preference
         };
-        let fallback;
         let fields = if m.settings.is_empty() && style {
-            fallback = legacy_style();
-            &fallback
+            &*LEGACY_STYLE
         } else {
             &m.settings
         };
@@ -323,7 +333,43 @@ impl PlayerView {
             if !style && !f.accepts(value) {
                 value.clone_from(&f.default);
             }
-            panel = panel.child(self.form_row(&m.id, f, value, cx));
+            let field = self.form_row(&m.id, f, value, cx);
+            if style && self.controller.subtitle_style().modified(&f.id) {
+                let id = f.id.clone();
+                let owner = m.id.clone();
+                let hint = format!(
+                    "{} · {}",
+                    self.ui.label("common.reset"),
+                    f.label
+                        .for_locale(locale::resolve_language(&self.ui.language))
+                );
+                let reset = tooltip(
+                    text_button(item_id("restore-subtitle", &id), "↺", self.palette, true)
+                        .px_1()
+                        .min_w(px(26.))
+                        .cursor_pointer(),
+                    hint,
+                    self.palette,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    if v.plugins.active_track_plugin.as_ref() != Some(&owner) {
+                        return;
+                    }
+                    v.close_form(cx);
+                    let result = v.controller.reset_subtitle_field(&id);
+                    v.finish_subtitle_change(result, cx);
+                }));
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_1()
+                        .child(field.flex_1().min_w_0())
+                        .child(reset),
+                );
+            } else {
+                panel = panel.child(field);
+            }
         }
         if style {
             panel = panel.child(
@@ -345,8 +391,8 @@ impl PlayerView {
 
     fn form_row(&self, owner: &str, f: &Setting, value: &str, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let zh = locale::resolve_language(&self.ui.language) == "zh-CN";
-        let label = f.label.get(zh).to_string();
+        let language = locale::resolve_language(&self.ui.language);
+        let label = f.label.for_locale(language).to_string();
         let key = format!("{owner}:{}", f.id);
         let action = |tag: &str, title: String, next: String, selected: bool| {
             let owner = owner.to_owned();
@@ -382,7 +428,7 @@ impl PlayerView {
                     .fonts
                     .iter()
                     .find(|f| f.name == value)
-                    .map_or(value, |f| f.label(zh));
+                    .map_or(value, |f| f.label(matches!(language, "zh-CN" | "zh-Hant")));
                 let trigger = button_feedback(
                     div()
                         .id(item_id(&key, "family"))
@@ -434,7 +480,7 @@ impl PlayerView {
                         items.iter().enumerate().map(|(i, c)| {
                             action(
                                 &i.to_string(),
-                                c.label.get(zh).into(),
+                                c.label.for_locale(language).into(),
                                 c.value.clone(),
                                 c.value == value,
                             )
@@ -579,45 +625,37 @@ impl PlayerView {
     fn font_picker(&self, key: &str, value: &str, picker: &Picker, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let id = key.to_owned();
-        let search = div()
-            .flex()
-            .items_center()
-            .h(px(32.))
-            .px_2()
-            .rounded(px(8.))
-            .bg(p.control)
-            .child(icon("search", p.muted, 14.))
-            .child(input_field(
-                &picker.search.field,
-                Some(self.ui.label("plugins.fontSearch")),
-                p,
-                cx,
-            ))
-            .on_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
-                match event.keystroke.key.as_str() {
-                    "escape" => {
-                        v.close_form(cx);
-                        v.focus.focus(w, cx);
-                    }
-                    "enter" => {
-                        if let Some(f) = &v.plugins.form.picker
-                            && let Some(input) = f.search.field.read(cx).unmarked_text()
-                            && let Some((owner, key)) = id.split_once(':')
-                        {
-                            let choice = f
-                                .matches
-                                .first()
-                                .map(|&i| v.plugins.form.fonts[i].name.clone())
-                                .unwrap_or_else(|| input.trim().to_owned());
-                            if !choice.is_empty() {
-                                v.commit_form(owner, key, &choice, w, cx);
-                            }
+        let search = super::super::search_box::picker_search(
+            &picker.search.field,
+            self.ui.label("plugins.fontSearch"),
+            p,
+            cx,
+        )
+        .on_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
+            match event.keystroke.key.as_str() {
+                "escape" => {
+                    v.close_form(cx);
+                    v.focus.focus(w, cx);
+                }
+                "enter" => {
+                    if let Some(f) = &v.plugins.form.picker
+                        && let Some(input) = f.search.field.read(cx).unmarked_text()
+                        && let Some((owner, key)) = id.split_once(':')
+                    {
+                        let choice = f
+                            .matches
+                            .first()
+                            .map(|&i| v.plugins.form.fonts[i].name.clone())
+                            .unwrap_or_else(|| input.trim().to_owned());
+                        if !choice.is_empty() {
+                            v.commit_form(owner, key, &choice, w, cx);
                         }
                     }
-                    _ => return,
                 }
-                cx.stop_propagation();
-            }));
+                _ => return,
+            }
+            cx.stop_propagation();
+        }));
         let list = div()
             .flex()
             .flex_col()
@@ -636,7 +674,10 @@ impl PlayerView {
                 }),
             ));
         }
-        let zh = locale::resolve_language(&self.ui.language) == "zh-CN";
+        let zh = matches!(
+            locale::resolve_language(&self.ui.language),
+            "zh-CN" | "zh-Hant"
+        );
         list.child({
             let key = key.to_owned();
             let current = value.to_owned();

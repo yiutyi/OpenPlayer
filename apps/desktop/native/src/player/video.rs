@@ -34,7 +34,7 @@ pub(super) use frame_generation::{
 pub(super) use openplayer_video_effects::{
     ComputeAdapter, ComputeGpuId, ComputeGpuPreferences, EnhancementConfig,
     FrameGenerationResolution, NR_FRAME_LIMITS, NeuralRenderingParameters, NeuralRenderingStyle,
-    NeuralRuntimeBusy, VerifiedNrRuntime, VerifiedXeFg, VideoEffect, compute_adapters,
+    NeuralRuntimeBusy, VerifiedInterpolator, VerifiedNrRuntime, VideoEffect, compute_adapters,
 };
 
 pub(super) struct VideoRenderer {
@@ -48,6 +48,7 @@ pub(super) struct VideoRenderer {
     immediate: ID3D11DeviceContext,
     surface: Option<VideoSurface>,
     subtitles: Option<captions::SubtitleLayer>,
+    recording_captions: std::sync::Weak<std::sync::Mutex<Option<Arc<image::RgbaImage>>>>,
     enhancement: Option<EnhancementSession>,
     warming: Option<frame_generation::Warmup>,
     redraw: bool,
@@ -287,6 +288,7 @@ impl PreparedVideo {
                 immediate,
                 surface: None,
                 subtitles: None,
+                recording_captions: Default::default(),
                 enhancement: None,
                 warming: None,
                 redraw: false,

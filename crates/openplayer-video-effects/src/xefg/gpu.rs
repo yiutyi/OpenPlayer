@@ -46,7 +46,7 @@ use windows::{
 use super::{EnhancementQueueStalled, NeuralRenderingFailed, STALL_LIMIT, trace, trace_frame};
 
 #[path = "transfer.rs"]
-mod transfer;
+pub(super) mod transfer;
 
 use transfer::{CrossAdapterCopy, cross_adapter_fence, local_video_texture};
 
@@ -273,7 +273,7 @@ impl Gpu {
             .context(NeuralRenderingFailed);
         }
         Err(anyhow!(
-            "XeMFG D3D12 source copy did not complete within one second (fence {completed}, expected {})",
+            "Interpolation D3D12 source copy did not complete within one second (fence {completed}, expected {})",
             source.released
         )).context(EnhancementQueueStalled)
     }
@@ -302,7 +302,7 @@ impl Gpu {
         }
         let processing = self.processing.as_mut();
         let enhanced = self.presentation.record(|list| {
-            trace_frame(frame, "tag XeMFG resources", || tag(list))?;
+            trace_frame(frame, "tag interpolation resources", || tag(list))?;
             let enhanced = evaluate
                 .map(|evaluate| {
                     let filter = |list: &ID3D12GraphicsCommandList| {
@@ -684,7 +684,7 @@ fn wait_for_retirement(
     Ok(())
 }
 
-fn create_device(adapter: &IDXGIAdapter) -> Result<ID3D12Device> {
+pub(super) fn create_device(adapter: &IDXGIAdapter) -> Result<ID3D12Device> {
     let mut device = None;
     unsafe {
         D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
@@ -746,7 +746,7 @@ impl FrameTextures {
             .filter(|processing| processing.peer_fence.is_some())
             .map(|_| {
                 CrossAdapterCopy::new(gpu.neural_device(), &gpu.device, extent)
-                    .context("share the enhanced frame with the selected XeMFG GPU")
+                    .context("share the enhanced frame with the selected interpolation GPU")
             })
             .transpose()?;
         let guides = frame_generation
@@ -897,8 +897,8 @@ fn shared_input(gpu: &Gpu, width: u32, height: u32) -> Result<(ID3D11Texture2D, 
     };
     let mut input = None;
     unsafe { gpu.device11.CreateTexture2D(&desc, None, Some(&mut input)) }
-        .context("create shared XeFG D3D11 texture")?;
-    let input = input.context("missing shared XeFG D3D11 texture")?;
+        .context("create shared video D3D11 texture")?;
+    let input = input.context("missing shared video D3D11 texture")?;
     let dxgi: IDXGIResource1 = input.cast()?;
     let handle = unsafe {
         OwnedHandle::from_raw_handle(
@@ -915,8 +915,8 @@ fn shared_input(gpu: &Gpu, width: u32, height: u32) -> Result<(ID3D11Texture2D, 
         gpu.source_device
             .OpenSharedHandle(HANDLE(handle.as_raw_handle()), &mut shared)
     }
-    .context("open XeFG D3D12 texture")?;
-    Ok((input, shared.context("missing shared XeFG D3D12 texture")?))
+    .context("open video D3D12 texture")?;
+    Ok((input, shared.context("missing shared video D3D12 texture")?))
 }
 
 fn guide_texture(
@@ -959,7 +959,7 @@ fn guide_texture(
     texture.context("missing XeFG guide texture")
 }
 
-fn transition(
+pub(super) fn transition(
     list: &ID3D12GraphicsCommandList,
     buffer: &ID3D12Resource,
     before: D3D12_RESOURCE_STATES,

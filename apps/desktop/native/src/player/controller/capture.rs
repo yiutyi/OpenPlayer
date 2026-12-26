@@ -18,6 +18,7 @@ use crate::player::capture::{Recording, SavedRecording, capture_directory};
 #[serde(default)]
 pub(in crate::player) struct CaptureOptions {
     pub image_format: ImageFormat,
+    pub output: openplayer_plugin_sdk::CaptureSettings,
     pub recording_format: RecordingFormat,
     pub encoding: RecordingEncoding,
     pub directory: Option<PathBuf>,
@@ -30,9 +31,19 @@ impl CaptureOptions {
     }
 }
 
+#[cfg(windows)]
+use crate::player::capture::{CaptureFeed, EnhancedRecording};
+
+enum Writer {
+    Original(Recording),
+    #[cfg(windows)]
+    Enhanced(EnhancedRecording),
+}
+
 struct ActiveRecording {
+    started: std::time::Instant,
     plugin: String,
-    recording: Recording,
+    recording: Writer,
 }
 
 #[derive(Default)]
@@ -110,6 +121,28 @@ impl Controller {
         self.capture.active.is_some()
     }
 
+    // Elapsed wall time is intentionally independent from media position,
+    // which can change with seeks or network discontinuities.
+    pub(in crate::player) fn recording_status(&self) -> Option<(&'static str, String)> {
+        self.capture.active.as_ref().map(|active| {
+            let elapsed = active.started.elapsed().as_secs();
+            let source = match &active.recording {
+                Writer::Original(_) => "plugins.captureOriginal",
+                #[cfg(windows)]
+                Writer::Enhanced(_) => "plugins.captureEnhanced",
+            };
+            (
+                source,
+                format!(
+                    "{:02}:{:02}:{:02}",
+                    elapsed / 3600,
+                    elapsed / 60 % 60,
+                    elapsed % 60
+                ),
+            )
+        })
+    }
+
     pub(in crate::player) fn recording_plugin(&self) -> Option<&str> {
         self.capture
             .active
@@ -127,6 +160,7 @@ impl Controller {
         format: RecordingFormat,
         encoding: RecordingEncoding,
         directory: &Path,
+        #[cfg(windows)] feed: Option<CaptureFeed>,
     ) -> Result<()> {
         ensure!(
             !self.recording() && !self.recording_finalizing(),
@@ -134,9 +168,27 @@ impl Controller {
         );
         let mpv = self.mpv.as_ref().context("No media to record")?;
         let source = mpv.get_property::<String>("path")?;
-        let recording = Recording::start_with_encoding(mpv, &source, directory, format, encoding)?;
+        let original = || {
+            Recording::start_with_encoding(mpv, &source, directory, format, encoding)
+                .map(Writer::Original)
+        };
+        #[cfg(windows)]
+        let recording = match feed {
+            Some(feed) => Writer::Enhanced(EnhancedRecording::start(
+                mpv,
+                feed.stream,
+                feed.captions,
+                directory,
+                format,
+                encoding,
+            )?),
+            None => original()?,
+        };
+        #[cfg(not(windows))]
+        let recording = original()?;
         self.capture.cancel_encoding.store(false, Ordering::Relaxed);
         self.capture.active = Some(ActiveRecording {
+            started: std::time::Instant::now(),
             plugin: plugin.to_owned(),
             recording,
         });
@@ -153,15 +205,32 @@ impl Controller {
             .as_ref()
             .context("The playback session ended")
             .and_then(|mpv| {
-                recording.stop(mpv)?;
+                match &mut recording {
+                    Writer::Original(r) => r.stop(mpv)?,
+                    #[cfg(windows)]
+                    Writer::Enhanced(r) => r.stop(mpv)?,
+                }
                 Ok(thread::Builder::new()
                     .name("openplayer-recording".into())
-                    .spawn(move || recording.finish_with_details(&cancel))?)
+                    .spawn(move || match recording {
+                        Writer::Original(r) => r.finish_with_details(&cancel),
+                        #[cfg(windows)]
+                        Writer::Enhanced(r) => r.finish(&cancel),
+                    })?)
             });
         self.capture.output = Some(result);
     }
 
     pub(in crate::player) fn poll_capture_recording(&mut self) -> Option<Result<SavedRecording>> {
+        #[cfg(windows)]
+        if let Some(ActiveRecording {
+            recording: Writer::Enhanced(r),
+            ..
+        }) = &self.capture.active
+            && r.ended()
+        {
+            self.stop_capture_recording();
+        }
         let output = self.capture.output.as_ref()?;
         if output.as_ref().is_ok_and(|worker| !worker.is_finished()) {
             return None;

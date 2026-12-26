@@ -7,14 +7,17 @@ mod adapters;
 mod frame_generation;
 mod native;
 mod nr;
+mod sequence;
+pub use xefg::output::OfflineProcessor;
+pub use xefg::output::{OutputFrame, OutputStream};
 mod source_pacing;
 mod xefg;
 
 pub use adapters::{ComputeAdapter, ComputeGpuId, ComputeGpuPreferences, compute_adapters};
-pub use frame_generation::{EnhancementConfig, VerifiedXeFg, VideoEffect};
+pub use frame_generation::{EnhancementConfig, VerifiedInterpolator, VideoEffect};
 pub use nr::{
     NR_FRAME_LIMITS, NeuralRenderingParameters, NeuralRenderingStyle, NeuralRuntimeBusy,
     VerifiedNrRuntime,
 };
 pub use source_pacing::SourcePacing;
-pub use xefg::{FrameGenerationResolution, GpuTimes, PresentStatus, XeFgSurface};
+pub use xefg::{EnhancementSurface, FrameGenerationResolution, GpuTimes, PresentStatus};
