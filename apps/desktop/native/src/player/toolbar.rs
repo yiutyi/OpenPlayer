@@ -97,6 +97,10 @@ pub(super) enum NativePlaybackControl {
     Next,
     Stop,
     Loop,
+    Shuffle,
+    AutoplayNext,
+    Theme,
+    Tv,
     Volume,
     Speed,
     Decode,
@@ -114,12 +118,16 @@ pub(super) enum ControlPosition {
 }
 
 impl NativePlaybackControl {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 15] = [
         Self::Open,
         Self::Previous,
         Self::Next,
         Self::Stop,
         Self::Loop,
+        Self::Shuffle,
+        Self::AutoplayNext,
+        Self::Theme,
+        Self::Tv,
         Self::Volume,
         Self::Speed,
         Self::Decode,
@@ -141,6 +149,10 @@ impl NativePlaybackControl {
             Self::Next => "next",
             Self::Stop => "stopPlayback",
             Self::Loop => "toggleLoop",
+            Self::Shuffle => "toggleShuffle",
+            Self::AutoplayNext => "toggleAutoplayNext",
+            Self::Theme => "cycleTheme",
+            Self::Tv => "openTvList",
             Self::Volume => "toggleMute",
             Self::Speed => "toggleSpeed",
             Self::Decode => "toggleDecode",
@@ -154,9 +166,15 @@ impl NativePlaybackControl {
         match self {
             Self::Previous | Self::Next => ControlPosition::Timeline,
             Self::Open | Self::Stop => ControlPosition::BeforePlay,
-            Self::Loop | Self::Volume | Self::Speed | Self::Decode | Self::Tracks => {
-                ControlPosition::AfterPlay
-            }
+            Self::Loop
+            | Self::Shuffle
+            | Self::AutoplayNext
+            | Self::Theme
+            | Self::Tv
+            | Self::Volume
+            | Self::Speed
+            | Self::Decode
+            | Self::Tracks => ControlPosition::AfterPlay,
             Self::Playlist | Self::Fullscreen => ControlPosition::Tail,
         }
     }
@@ -168,6 +186,10 @@ impl NativePlaybackControl {
             Self::Next => "controls.nextVideo",
             Self::Stop => "controls.stop",
             Self::Loop => "controls.openLoopMode",
+            Self::Shuffle => "controls.shuffle",
+            Self::AutoplayNext => "controls.autoplayNext",
+            Self::Theme => "controls.theme",
+            Self::Tv => "controls.tvList",
             Self::Volume => "controls.volume",
             Self::Speed => "controls.openPlaybackSpeed",
             Self::Decode => "settings.toolbar.decode",
@@ -184,6 +206,10 @@ impl NativePlaybackControl {
             Self::Next => "next",
             Self::Stop => "stop",
             Self::Loop => "repeat",
+            Self::Shuffle => "shuffle",
+            Self::AutoplayNext => "autoplayNext",
+            Self::Theme => "palette",
+            Self::Tv => "tv",
             Self::Volume => "volumeHigh",
             Self::Speed => "speed",
             Self::Decode => "decodeHardware",
@@ -204,6 +230,12 @@ impl NativePlaybackControl {
                 self.glyph(),
                 ui.panel == Some(MediaPanel::Loop),
             ),
+            Self::Shuffle if ui.shuffle => ("controls.shuffleOn", self.glyph(), true),
+            Self::Shuffle => ("controls.shuffleOff", self.glyph(), false),
+            Self::AutoplayNext if ui.autoplay_next => {
+                ("controls.autoplayNextOn", self.glyph(), true)
+            }
+            Self::AutoplayNext => ("controls.autoplayNextOff", self.glyph(), false),
             Self::Volume if ui.muted => ("controls.unmute", "volumeMuted", false),
             Self::Volume => ("controls.mute", self.glyph(), false),
             Self::Speed => (
@@ -246,6 +278,22 @@ impl NativePlaybackControl {
 
     fn inline_on_compact(self) -> bool {
         matches!(self, Self::Open | Self::Volume | Self::Fullscreen)
+    }
+
+    /// Controls sharing a group can be reordered among themselves in the
+    /// playback bar settings: 0 = left of the play button, 1 = right of it,
+    /// 2 = the fixed previous/next arrows inside the timeline row.
+    pub(super) fn reorder_group(self) -> u8 {
+        match self {
+            Self::Previous | Self::Next => 2,
+            Self::Open | Self::Stop => 0,
+            _ => 1,
+        }
+    }
+
+    /// Whether the control participates in the playback bar order editor.
+    pub(super) fn reorderable(self) -> bool {
+        self.reorder_group() < 2
     }
 }
 
@@ -311,14 +359,24 @@ impl PlaybackToolbarLayout {
         self.timeline.contains(&control)
     }
 
+    /// Inline controls rendered at `position`. The right-hand side of the
+    /// play button (`AfterPlay`) contains every non-leading button in the
+    /// configured order, including the former tail controls; `Tail` is kept
+    /// for compatibility and now renders nothing.
     pub(super) fn controls_at(
         &self,
         position: ControlPosition,
     ) -> impl Iterator<Item = NativePlaybackControl> + '_ {
-        self.strip
-            .iter()
-            .copied()
-            .filter(move |control| control.position() == position)
+        self.strip.iter().copied().filter(move |control| match position {
+            ControlPosition::BeforePlay => {
+                control.position() == ControlPosition::BeforePlay
+            }
+            ControlPosition::AfterPlay => !matches!(
+                control.position(),
+                ControlPosition::BeforePlay | ControlPosition::Timeline
+            ),
+            ControlPosition::Tail | ControlPosition::Timeline => false,
+        })
     }
 }
 
@@ -407,5 +465,25 @@ mod tests {
         assert!(!full.has_overflow);
         assert_eq!(full.inline_plugin_count, 0);
         assert_eq!(Order::restore(Some(&"broken".to_owned())), Order::default());
+    }
+
+    #[test]
+    fn custom_controls_are_available_and_ordered() {
+        let order = Order::restore(Some(
+            &r#"["toggleAutoplayNext","toggleShuffle","cycleTheme","openTvList"]"#.to_owned(),
+        ));
+        assert_eq!(NativePlaybackControl::from_action("toggleShuffle"), Some(NativePlaybackControl::Shuffle));
+        assert_eq!(NativePlaybackControl::from_action("toggleAutoplayNext"), Some(NativePlaybackControl::AutoplayNext));
+        assert_eq!(NativePlaybackControl::from_action("cycleTheme"), Some(NativePlaybackControl::Theme));
+        assert_eq!(NativePlaybackControl::from_action("openTvList"), Some(NativePlaybackControl::Tv));
+        let layout = PlaybackToolbarLayout::new(px(960.), &BTreeSet::new(), 0, &order);
+        assert!(!layout.has_overflow);
+        let after: Vec<_> = layout.controls_at(ControlPosition::AfterPlay).collect();
+        let pos = |c: NativePlaybackControl| after.iter().position(|x| *x == c).unwrap();
+        assert!(pos(NativePlaybackControl::AutoplayNext) < pos(NativePlaybackControl::Shuffle));
+        assert!(pos(NativePlaybackControl::Shuffle) < pos(NativePlaybackControl::Theme));
+        assert!(pos(NativePlaybackControl::Theme) < pos(NativePlaybackControl::Tv));
+        assert!(layout.timeline_contains(NativePlaybackControl::Previous));
+        assert!(layout.timeline_contains(NativePlaybackControl::Next));
     }
 }

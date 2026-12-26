@@ -707,7 +707,13 @@
     "closeWindow": "Fechar janela",
     "openNetworkStream": "Abrir transmissão de rede",
     "mediaProperties": "Propriedades da mídia",
-    "fitWindowToVideo": "Ajustar janela ao vídeo"
+    "fitWindowToVideo": "Ajustar janela ao vídeo",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "Configurações",
@@ -867,7 +873,11 @@
       "alwaysShow": "Sempre mostrar",
       "seconds": "s",
       "quietKeyboard": "Manter os controles ocultos ao usar as setas",
-      "quietKeyboardDescription": "As setas para navegar ou ajustar o volume não exibem os controles inferiores"
+      "quietKeyboardDescription": "As setas para navegar ou ajustar o volume não exibem os controles inferiores",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Prévia no Explorador",
@@ -1144,7 +1154,17 @@
     "maximizeWindow": "Maximizar janela",
     "restore": "Restaurar janela",
     "close": "Fechar janela",
-    "morePlaybackControls": "Mais controles de reprodução"
+    "morePlaybackControls": "Mais controles de reprodução",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Apenas uma linha. Colagem cancelada.",

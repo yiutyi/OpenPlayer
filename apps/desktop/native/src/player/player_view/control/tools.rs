@@ -21,7 +21,7 @@ impl PlayerView {
             .and_then(|i| ui.queue.get(i))
             .map(|item| &item.name);
         json!({"title":title,"recording":self.controller.recording(),"finalizing":self.controller.recording_finalizing(),"wall":self.wall_state(),"mediaGeneration":self.controller.media_generation(),"loaded":ui.loaded,"loading":ui.loading,"playing":ui.playing,
-            "position":ui.position,"duration":ui.duration,"volume":ui.volume,"muted":ui.muted,"speed":ui.speed,"loop":ui.loop_mode,
+            "position":ui.position,"duration":ui.duration,"volume":ui.volume,"muted":ui.muted,"speed":ui.speed,"loop":ui.loop_mode,"shuffle":ui.shuffle,"autoplayNext":ui.autoplay_next,
             "tracks":tracks,"queueIndex":ui.queue_index,"queueSize":ui.queue.len(),"subtitleDelay":ui.subtitle_delay,
             "videoFill":ui.video_fill,"softwareDecode":ui.software_decode,"language":ui.language,"quietKeyboard":ui.quiet_keyboard,
             "titlebarOpacity":self.palette.titlebar.a,"transportOpacity":self.palette.transport.a,

@@ -707,7 +707,13 @@
     "closeWindow": "Fenster schließen",
     "openNetworkStream": "Netzwerkstream öffnen",
     "mediaProperties": "Medieneigenschaften",
-    "fitWindowToVideo": "Fenster an Video anpassen"
+    "fitWindowToVideo": "Fenster an Video anpassen",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "Einstellungen",
@@ -867,7 +873,11 @@
       "alwaysShow": "Immer anzeigen",
       "seconds": "s",
       "quietKeyboard": "Steuerung bei Pfeiltasten ausgeblendet lassen",
-      "quietKeyboardDescription": "Links/rechts zum Springen und oben/unten für die Lautstärke blenden die unteren Steuerelemente nicht ein"
+      "quietKeyboardDescription": "Links/rechts zum Springen und oben/unten für die Lautstärke blenden die unteren Steuerelemente nicht ein",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Explorer-Vorschau",
@@ -1144,7 +1154,17 @@
     "maximizeWindow": "Fenster maximieren",
     "restore": "Fenster wiederherstellen",
     "close": "Fenster schließen",
-    "morePlaybackControls": "Weitere Steuerelemente"
+    "morePlaybackControls": "Weitere Steuerelemente",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Nur eine Zeile erlaubt. Einfügen abgebrochen.",

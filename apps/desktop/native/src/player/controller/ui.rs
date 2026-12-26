@@ -18,16 +18,17 @@ use windows_sys::Win32::{UI::Shell::ShellExecuteW, UI::WindowsAndMessaging::SW_S
 use super::{
     Controller,
     preferences::{
-        ACCENT, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY, DEFAULT_TRANSPORT_OPACITY,
-        FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO, LANGUAGE,
-        LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
-        PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, TIMELINE_PREVIEW, TITLEBAR_OPACITY,
-        TRANSPORT_OPACITY, default_chords,
+        ACCENT, ALLOW_MULTIPLE_INSTANCES, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY,
+        DEFAULT_TRANSPORT_OPACITY, FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO,
+        LANGUAGE, LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
+        NATIVE_PLAYBACK_CONTROLS_ORDER, PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, THEME,
+        TIMELINE_PREVIEW, TITLEBAR_OPACITY, TRANSPORT_OPACITY, default_chords,
     },
 };
 use crate::player::{
     interaction::{MouseBindings, hide_delay},
     locale,
+    theme::BUILT_IN_THEMES,
     toolbar::{NativePlaybackControl, PlaybackToolbarLayout},
     ui_state::{
         ContextMenu, LabeledId, LoopMode, MediaPanel, MenuItem, MenuPosition, NamedItem, Shortcut,
@@ -175,6 +176,9 @@ impl Controller {
             .cloned()
             .unwrap_or_else(|| "system".into());
         self.ui.incognito = stored.get(INCOGNITO).is_some_and(|value| value == "true");
+        self.ui.allow_multiple_instances = stored
+            .get(ALLOW_MULTIPLE_INSTANCES)
+            .is_some_and(|value| value == "true");
         self.ui.mouse = MouseBindings::load(stored.get(MOUSE));
         self.ui.hide_delay =
             hide_delay(stored.get(HIDE_DELAY).and_then(|s| s.parse().ok())).unwrap_or(3);
@@ -218,7 +222,28 @@ impl Controller {
             .get(PLUGIN_PLAYBACK_CONTROLS)
             .and_then(|value| serde_json::from_str(value).ok())
             .unwrap_or_default();
-        self.ui.toolbar_order = Order::restore(stored.get(TOOLBAR_ORDER));
+        let toolbar_order = Order::restore(stored.get(TOOLBAR_ORDER));
+        // Migrate the pre-3.9 native button order into the unified toolbar Order.
+        self.ui.toolbar_order = if toolbar_order.is_empty() {
+            let legacy: Vec<String> = stored
+                .get(NATIVE_PLAYBACK_CONTROLS_ORDER)
+                .and_then(|value| serde_json::from_str(value).ok())
+                .unwrap_or_default();
+            let actions: Vec<String> = legacy
+                .into_iter()
+                .filter_map(|action| {
+                    NativePlaybackControl::from_action(&action)
+                        .map(|control| control.action().to_owned())
+                })
+                .collect();
+            if actions.is_empty() {
+                toolbar_order
+            } else {
+                Order::restore(Some(&serde_json::to_string(&actions).unwrap_or_default()))
+            }
+        } else {
+            toolbar_order
+        };
         self.ui.menu_order = Order::restore(stored.get(MENU_ORDER));
         self.ui.settings_window = WindowPreferences::restore(stored.get(SETTINGS_WINDOW));
         self.ui.menu = super::super::menu::Preferences::restore(
@@ -270,10 +295,19 @@ impl Controller {
         .map(str::to_owned)
         .into();
         self.ui.themes = catalog::builtins().into();
+        let has_choice = stored.contains_key(APPEARANCE);
         self.ui.choice = stored
             .get(APPEARANCE)
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        // Migrate the pre-3.8 custom `themeId` preference when no upstream
+        // theme choice has been saved yet.
+        if !has_choice
+            && let Some(id) = stored.get(THEME)
+            && self.ui.themes.iter().any(|theme| theme.id == *id)
+        {
+            self.ui.choice.selected = id.clone();
+        }
         self.refresh_appearance();
     }
 
@@ -295,7 +329,7 @@ impl Controller {
                     .into(),
             })
             .collect();
-        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2.]
+        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2., 3.]
             .map(|value| Speed {
                 value,
                 label: format!("{value}x"),
@@ -367,7 +401,17 @@ impl Controller {
             return;
         };
         self.ui.theme_id = Some(active.id.clone());
-        let mut tokens = catalog::tokens(self.ui.preview_theme.as_ref().unwrap_or(&active.bundle));
+        let mut tokens = match self.ui.preview_theme.as_ref() {
+            Some(preview) => catalog::tokens(preview),
+            None => match BUILT_IN_THEMES.iter().find(|theme| theme.id == active.id) {
+                Some(theme) => theme
+                    .tokens
+                    .iter()
+                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                    .collect(),
+                None => catalog::tokens(&active.bundle),
+            },
+        };
         if self.ui.preview_theme.is_none() {
             for (flag, key) in self
                 .ui
@@ -413,6 +457,32 @@ impl Controller {
         self.refresh_appearance();
         self.schedule_settings();
         Ok(())
+    }
+
+    /// Cycle through the available themes in list order (custom toolbar
+    /// `Theme` button / context menu action).
+    fn cycle_theme(&mut self) -> Result<()> {
+        let ids: Vec<String> = self
+            .ui
+            .themes
+            .iter()
+            .filter(|theme| {
+                theme.bundle.theme.kind != openplayer_plugin_sdk::theme::ThemeKind::Icons
+            })
+            .map(|theme| theme.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let current = self
+            .ui
+            .theme_id
+            .as_deref()
+            .and_then(|id| ids.iter().position(|item| item == id))
+            .map_or(0, |index| (index + 1) % ids.len());
+        let mut choice = self.ui.choice.clone();
+        choice.selected = ids[current].clone();
+        self.change_theme(choice)
     }
 
     fn set_accent(&mut self, color: Option<&str>) -> Result<()> {
@@ -525,6 +595,12 @@ impl Controller {
         !self.hidden_native_playback_controls.contains(&control)
     }
 
+    pub(in crate::player) fn native_playback_control_order(&self) -> Vec<NativePlaybackControl> {
+        let mut controls = NativePlaybackControl::ALL.to_vec();
+        controls.sort_by_key(|control| self.ui.toolbar_order.rank(control.action()));
+        controls
+    }
+
     pub(in crate::player) fn playback_toolbar_layout(
         &self,
         width: Pixels,
@@ -536,6 +612,49 @@ impl Controller {
             plugin_count,
             &self.ui.toolbar_order,
         )
+    }
+
+    /// Move a playback bar button one step earlier (delta < 0) or later
+    /// (delta > 0) among the buttons rendered in the same section of the bar.
+    /// Uses the unified `toolbar_order` shared with the 3.9+ layout editor.
+    pub(in crate::player) fn move_native_playback_control(
+        &mut self,
+        control: NativePlaybackControl,
+        delta: i32,
+    ) -> Result<()> {
+        let group = control.reorder_group();
+        let defaults: Vec<&str> = NativePlaybackControl::ALL
+            .into_iter()
+            .filter(|item| item.reorder_group() == group)
+            .map(|item| item.action())
+            .collect();
+        let visible: Vec<&str> = self
+            .native_playback_control_order()
+            .into_iter()
+            .filter(|item| item.reorder_group() == group)
+            .map(|item| item.action())
+            .collect();
+        let Some(index) = visible.iter().position(|item| *item == control.action()) else {
+            return Ok(());
+        };
+        let target = if delta < 0 {
+            index.checked_sub(1).and_then(|i| visible.get(i)).copied()
+        } else if delta > 0 {
+            visible.get(index + 1).copied()
+        } else {
+            None
+        };
+        let Some(target) = target else {
+            return Ok(());
+        };
+        if let Some(next) = self
+            .ui
+            .toolbar_order
+            .moved(&defaults, &visible, control.action(), target)
+        {
+            self.set_layout_order(false, next);
+        }
+        Ok(())
     }
 
     fn toggle_native_playback_control(&mut self, control: NativePlaybackControl) -> Result<()> {
@@ -761,8 +880,51 @@ impl Controller {
                 self.plugin_playback_controls.clear();
                 self.preferences.set(NATIVE_PLAYBACK_CONTROLS, None);
                 self.preferences.set(PLUGIN_PLAYBACK_CONTROLS, None);
+                self.preferences.set(NATIVE_PLAYBACK_CONTROLS_ORDER, None);
                 self.schedule_settings();
             }
+            "toggleShuffle" => {
+                self.playback.shuffle = !self.playback.shuffle;
+                self.ui.shuffle = self.playback.shuffle;
+                self.pending_settings.shuffle = Some(self.playback.shuffle);
+                self.refresh_queue();
+                self.schedule_settings();
+            }
+            "toggleAutoplayNext" => {
+                self.playback.autoplay_next = !self.playback.autoplay_next;
+                self.ui.autoplay_next = self.playback.autoplay_next;
+                self.pending_settings.autoplay_next = Some(self.playback.autoplay_next);
+                self.schedule_settings();
+            }
+            "toggleRecursiveFolders" => {
+                self.playback.recursive_folders = !self.playback.recursive_folders;
+                self.ui.recursive_folders = self.playback.recursive_folders;
+                self.pending_settings.recursive_folders = Some(self.playback.recursive_folders);
+                self.refresh_queue();
+                self.schedule_settings();
+            }
+            "recursiveFolders" => {
+                if let Some(enabled) = value.as_bool() {
+                    self.playback.recursive_folders = enabled;
+                    self.ui.recursive_folders = enabled;
+                    self.pending_settings.recursive_folders = Some(enabled);
+                    self.refresh_queue();
+                    self.schedule_settings();
+                }
+            }
+            "openTvList" => self.open_tv_list()?,
+            "moveNativePlaybackControl" => {
+                if let Some(object) = value.as_object()
+                    && let Some(control) = object
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .and_then(NativePlaybackControl::from_action)
+                    && let Some(delta) = object.get("delta").and_then(Value::as_i64)
+                {
+                    self.move_native_playback_control(control, delta.clamp(-1, 1) as i32)?;
+                }
+            }
+            "cycleTheme" => self.cycle_theme()?,
             "theme" => {
                 let id = value.as_str().ok_or_else(|| anyhow!("Missing theme ID"))?;
                 let mut choice = self.ui.choice.clone();
@@ -821,7 +983,7 @@ impl Controller {
                 self.reset_opacity(true);
                 self.reset_opacity(false);
             }
-            "incognito" | "quietKeyboard" | "timelinePreview" => {
+            "incognito" | "quietKeyboard" | "timelinePreview" | "allowMultipleInstances" => {
                 if let Some(enabled) = value.as_bool() {
                     let key = if kind == "incognito" {
                         self.ui.incognito = enabled;
@@ -834,6 +996,9 @@ impl Controller {
                     } else if kind == "timelinePreview" {
                         self.ui.timeline_preview = enabled;
                         TIMELINE_PREVIEW
+                    } else if kind == "allowMultipleInstances" {
+                        self.ui.allow_multiple_instances = enabled;
+                        ALLOW_MULTIPLE_INSTANCES
                     } else {
                         self.ui.quiet_keyboard = enabled;
                         QUIET_KEYBOARD
