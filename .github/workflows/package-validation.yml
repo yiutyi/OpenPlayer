@@ -1,0 +1,229 @@
+name: Validate desktop packages
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable tag for the packages under test
+        required: true
+        type: string
+      commit:
+        description: Exact source commit used by the package builds
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installed-and-upgrade:
+    name: Installed packages and upgrade (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: windows-x64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+    env:
+      PACKAGE_TAG: ${{ inputs.tag }}
+      ZED_ALLOW_EMULATED_GPU: "1"
+      PACKAGE_COMMIT: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: openplayer-${{ matrix.platform }}
+          path: candidate
+
+      - name: Compare candidate package sizes with the previous stable release
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node apps/desktop/scripts/package-sizes.mjs "$PACKAGE_TAG" candidate --github
+
+      - name: Prepare Windows audio and media fixtures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($name in @('AudioEndpointBuilder', 'Audiosrv')) {
+            $service = Get-Service -Name $name
+            if ($service.StartType -eq 'Disabled') { Set-Service -Name $name -StartupType Manual }
+            if ($service.Status -ne 'Running') { Start-Service -Name $name }
+          }
+          Get-Service -Name AudioEndpointBuilder, Audiosrv | Format-Table Name, Status
+          $render = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\*'
+          $endpoints = @(Get-ItemProperty -Path $render -ErrorAction SilentlyContinue |
+            Where-Object { ($_.DeviceState -band 1) -eq 1 })
+          "Active Windows playback endpoints: $($endpoints.Count)"
+          "OPENPLAYER_WINDOWS_AUDIO_ENDPOINTS=$($endpoints.Count)" >> $env:GITHUB_ENV
+          if ($endpoints.Count -eq 0) {
+            Write-Warning 'The runner has no active audio rendering endpoint. Playback can advance through the libmpv null output.'
+          }
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build fixture with the current version
+        uses: ./.github/actions/build-desktop-packages
+        with:
+          tag: ${{ inputs.tag }}
+          output: fixtures/base
+        env:
+          OPENPLAYER_ENABLE_TEST_UPDATES: "1"
+
+      - name: Build the isolated profile reader
+        shell: bash
+        env:
+          OPENPLAYER_ENABLE_TEST_UPDATES: "1"
+        run: |
+          config=()
+          case "$RUNNER_OS" in
+            Windows)
+              export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static"
+              config=(--config apps/desktop/scripts/windows-release.toml)
+              ;;
+            macOS) export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-headerpad_max_install_names" ;;
+          esac
+          cargo "${config[@]}" build --locked --release -p openplayer-desktop --example package-profile
+
+      - name: Install Linux desktop test tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y dbus-x11 ffmpeg openbox pkexec polkitd weston wmctrl xauth xdotool xvfb
+          sudo systemctl start polkit.service
+          cat > "$RUNNER_TEMP/openplayer-alsa.conf" <<'EOF'
+          pcm.!default {
+            type null
+          }
+          EOF
+          echo "ALSA_CONFIG_PATH=$RUNNER_TEMP/openplayer-alsa.conf" >> "$GITHUB_ENV"
+          if [[ ! -c /dev/fuse ]]; then
+            echo "OPENPLAYER_SMOKE_APPIMAGE_EXTRACT=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install macOS media fixture tools
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+        run: |
+          if ! command -v ffmpeg; then
+            if [[ "$RUNNER_ARCH" == X64 ]]; then
+              tools="$RUNNER_TEMP/openplayer-media-fixtures"
+              mkdir -p "$tools"
+              archive="$tools/ffmpeg.tgz"
+              curl --fail --location --retry 3 \
+                https://registry.npmjs.org/@ffmpeg-installer/darwin-x64/-/darwin-x64-4.1.0.tgz \
+                -o "$archive"
+              node --input-type=module - "$archive" <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          const actual = createHash('sha512').update(readFileSync(process.argv[2])).digest('base64');
+          if (actual !== 'Z4EyG3cIFjdhlY8wI9aLUXuH8nVt7E9SlMVZtWvSPnm2sm37/yC2CwjUzyCQbJbySnef1tQwGG2Sx+uWhd9IAw==') {
+            throw new Error('FFmpeg fixture tool checksum mismatch');
+          }
+          JS
+              tar -xzf "$archive" -C "$tools" package/ffmpeg
+              chmod 755 "$tools/package/ffmpeg"
+              lipo "$tools/package/ffmpeg" -verify_arch x86_64
+              "$tools/package/ffmpeg" -version
+              echo "$tools/package" >> "$GITHUB_PATH"
+            else
+              brew install ffmpeg
+            fi
+          fi
+
+      - name: Exercise the exact candidate packages
+        id: candidate-smoke
+        continue-on-error: true
+        shell: bash
+        run: |
+          helper="target/release/examples/package-profile"
+          case "$RUNNER_OS" in
+            Linux)
+              prefix=(xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session --)
+              ;;
+            Windows)
+              helper="$helper.exe"
+              prefix=()
+              ;;
+            *) prefix=() ;;
+          esac
+          "${prefix[@]}" node apps/desktop/scripts/run-package-smoke.mjs candidate "$PACKAGE_TAG" "$PACKAGE_COMMIT" evidence "$helper"
+
+      - name: Upgrade the published 2.0.5 installation to the exact candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          helper="target/release/examples/package-profile"
+          prefix=()
+          case "$RUNNER_OS" in
+            Linux) prefix=(xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session --) ;;
+            Windows) helper="$helper.exe" ;;
+          esac
+          "${prefix[@]}" node apps/desktop/scripts/run-published-upgrade.mjs candidate "$PACKAGE_TAG" "$PACKAGE_COMMIT" evidence "$helper"
+
+      - name: Prepare next version in this runner checkout
+        id: next
+        shell: bash
+        run: |
+          tag="$(node apps/desktop/scripts/prepare-upgrade-version.mjs "$PACKAGE_TAG")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build fixture with the next version
+        uses: ./.github/actions/build-desktop-packages
+        with:
+          tag: ${{ steps.next.outputs.tag }}
+          output: fixtures/next
+          install-dependencies: "false"
+        env:
+          OPENPLAYER_ENABLE_TEST_UPDATES: "1"
+
+      - name: Exercise the isolated upgrade
+        shell: bash
+        env:
+          NEXT_TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          helper="target/release/examples/package-profile"
+          case "$RUNNER_OS" in
+            Linux)
+              prefix=(xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session --)
+              ;;
+            Windows)
+              helper="$helper.exe"
+              prefix=()
+              ;;
+            *) prefix=() ;;
+          esac
+          "${prefix[@]}" node apps/desktop/scripts/run-upgrade-smoke.mjs fixtures/base fixtures/next "$PACKAGE_TAG" "$NEXT_TAG" "$PACKAGE_COMMIT" evidence "$helper"
+
+      - name: Require the exact candidate package result
+        if: steps.candidate-smoke.outcome == 'failure'
+        shell: bash
+        run: |
+          echo '::error::Exact candidate package validation failed. See the installed package and upgrade evidence.'
+          exit 1
+
+      - name: Upload native validation evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: package-validation-${{ matrix.platform }}
+          path: evidence/
+          if-no-files-found: warn

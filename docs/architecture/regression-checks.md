@@ -1,0 +1,90 @@
+# Native player checks
+
+Run the Rust tests and Clippy on each target. Use a disposable OS account or profile when validating installation and file associations. The [package workflow](../../.github/workflows/package-validation.yml) exercises installed copies and records evidence for the candidate binaries.
+
+- **Open and browse.** Double-click the empty window. Navigate using the editable address, play from a thumbnail, save a folder and a media favorite, then relaunch. Check the last folder, sort, category, media filter and favorites. Open several media files together and check the playlist.
+- **Search and keyboard focus.** Type with the keyboard during playback. Try `arial` and `wryh` (微软雅黑, when installed) in a font picker, `whms` in Settings, and a plugin name in the marketplace. In the media browser use Ctrl+F to search English names and Chinese initials, then Ctrl+L to type a path. Check IME composition, key repeat, editing keys, Enter and Escape. Playback shortcuts must resume after leaving the field. On Windows the studio probe sends keydown and keyup messages through the normal event loop so a swallowed keystroke fails the test even when pasting works.
+- **Play.** Try video, pure audio, subtitles and a stream. Verify moving frames, audio, seek, pause, frame stepping, track selection, volume and media properties. Check that narrow controls fit and the pointer and controls hide after inactivity.
+- **Timeline previews.** Sweep across the seek bar of a local video, stop, then move up onto the single preview. Confirm that four neighbors appear. Pause playback, move from the first tile to the second and hold still. The second tile should grow and show its own time. Repeat during playback, moving onto the last tile before it has loaded. Check the same behavior with a rotated clip, then disable timeline previews and verify that seeking still works. On Windows the `timeline-hover` cadence probe logs frame availability separately from tile widths. Compare the delay from the last rail movement as well as the wait after entering the preview.
+- **Window.** Play portrait and landscape footage, drag-resize, then press Ctrl+H to resume fitting. Check dragging from the stage, fullscreen, titlebar actions, focus and keyboard input. On Linux verify both X11 and Wayland. On macOS also open a file from Finder with the application already running.
+- **Update.** Exercise the installed package on an isolated release feed. Verify the original package survives a failed download, bad checksum or cancellation. Install the next fixture and confirm playback, favorites and history after relaunch. Windows uses NSIS, macOS opens the downloaded DMG, and Linux tests both apt and AppImage replacement. [Harness](../../apps/desktop/scripts/run-upgrade-smoke.mjs)
+
+## 3.1 workspace on Windows
+
+Use a trusted sibling media library build and a local test clip long enough for the playback checks. The probe stages the selected clip and package in an isolated cadence profile. It checks docking during playback, expanding a browser folder, scanning, settings, Escape, opening an item and toggling playback with Space.
+
+~~~powershell
+$stage = Join-Path (Resolve-Path target) ("library-" + [guid]::NewGuid().ToString("N"))
+cargo run --locked -p openplayer-plugin -- package ../openplayer-plugins/native/media-library $stage
+./tools/benchmarks/windows-effects.ps1 -Cases workspace310 -Media C:/Media/sample.mkv -Example $stage
+~~~
+
+Also resize across the 1024 logical pixel navigation breakpoint, dock and expand a scrolled page, then verify that the current item remains visible and the native title bar remains accessible.
+
+For the Windows test harness, `library-start` takes a fresh, staged cadence profile with an enabled library and the `workspace.start` preference. Exercise it with `OPENPLAYER_BENCH_WIDTH` set to 1280 and 640. It checks the empty workspace, server form and home section preferences. The ignored `seed_independent_catalog_preview` test can stage a development profile from the trusted `media-library.opplugin` under an empty preview directory inside `target`. Use a copy of the generated storage directory for the test.
+
+For a playback comparison, run the isolated `catalog-load` case with a local 4K PQ fixture, and the `views240` case with `OPENPLAYER_WALL_BENCH` pointing to a long silent local clip. Run again with `OPENPLAYER_SCAN_FIXTURE=1` and 10,000 synthetic file entries in the isolated profile's `fixtures` directory. Compare progress, UI timer intervals and submitted frames on the same machine. Timer latency is not a measurement of video frame latency.
+
+## Windows picture and presentation
+
+- Start with a 10-bit grayscale ramp tagged BT.2020 and PQ. Run the isolated cadence case `picture250` with a quiet, static ramp at least ten seconds long. It checks the RGB10A2 buffer, distinct green-channel codes, SDR mapping and the response to brightness. Use `high-depth` to confirm enhancement stays off for 10-bit material.
+- On a physical HDR display, enable Windows HDR and play PQ and HLG clips. Compare the Ctrl+Shift+P source and output lines with the monitor signal. Check near-black levels, highlights, subtitles, SDR-only mode and tone mapping. Move the window to an SDR monitor and back. Repeat paused, resized and fullscreen. Switch to 8-bit SDR and check that settings reset and enhancement eligibility return when requested.
+- At 100%, 150% and 200% scaling, drag a slider across other controls and release outside its track. Confirm one seek, unchanged neighboring controls and no stranded drag on focus loss. Test the picture panel during playback and restore saved settings after restarting.
+
+From the repository root, create a reproducible input with a 10-bit x265 build of FFmpeg and run the isolated check in PowerShell 7.
+
+```powershell
+New-Item -ItemType Directory -Force target/benchmarks | Out-Null
+ffmpeg -v error -f lavfi -i "nullsrc=size=1280x720:rate=30,format=yuv420p10le,geq=lum='64+876*X/W':cb=512:cr=512" -t 12 -c:v libx265 -preset ultrafast -x265-params "pools=5:log-level=error:lossless=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" target/benchmarks/ramp250.mkv
+./tools/benchmarks/windows-effects.ps1 -Cases picture250 -Media target/benchmarks/ramp250.mkv
+```
+
+Optionally set `OPENPLAYER_BENCH_SDR` to the absolute path of an 8-bit SDR file before running `picture250` to exercise two round trips between files. For motion tests, run `-Cases presentation250` with a moving clip of at least ten seconds. It records four samples 1.4 seconds apart. Compare decoder and presentation drop counts across samples to distinguish startup drops from sustained losses. Check submission and DXGI rates separately.
+
+## Performance comparisons
+
+For the Windows video wall, run the isolated `views240` cadence probe in release mode with the wall plugin and a silent primary clip. Set `OPENPLAYER_WALL_BENCH` to the absolute path of a quiet local MKV lasting at least 30 seconds to measure four independent sessions of the same file. Use OPENPLAYER_WALL_SECONDS to override the duration (4 to 3600 seconds) with a sufficiently long fixture. After warmup the default probe reports 12 seconds of process CPU time, UI timer intervals, media position deltas and submitted frames per second. Compare identical fixtures, display scaling and window sizes on the same PC. Submitted frames do not measure monitor scanout. No performance number gates releases.
+
+Without that variable, check 2, 4, 9 and 16 views, pause, zoom, synchronized seeking, restoring paused views, closing, reconnecting and software fallback. Check an empty main player as well as a paused video. Verify that moving between tiles reveals the controls and that closing the wall restores the main video. Click both switches on Layout, press F11, then press Escape without clicking a tile. Verify the previous window size, active streams and layout settings. Repeat with F11 to exit, then collapse the sidebar from a focused control. Drag the title area and a tile beyond the movement threshold. Verify the OS window coordinates actually change on both drags. Checking the initial mouse-down alone misses cases where GPUI consumes the native move request. Shift-drag between tiles to swap and verify the window stays put. Middle-click twice to enter and leave full screen. With two paused files, check that Left/Right seek only the selected tile by five seconds, Up/Down adjust only its volume, and Ctrl+arrows change the audio focus. In the seek input, Left/Right must still move the caret.
+
+Before timing a warm folder, check a mix of portrait and landscape clips against individual previews. Repeat after hovering, resorting and relaunching. Check that **Show in folder** selects the requested filename, including spaces and non-ASCII characters.
+
+Include a clip with a long black opening, a portrait encoded using a rotation tag, and a clip with two distinct scenes. Check the duration badge, the first hover frame and both ends of the scrub range. Move quickly to a second card while the first seek runs. No frames should carry over. With reduced motion enabled the cards should remain still. Run `measure_cover_loading` with the same `OPENPLAYER_COVER_SAMPLES` directory on each build. The timing starts after the hover delay. Use the ignored `inspect_sampled_previews` test with a disposable `OPENPLAYER_COVER_OUTPUT` directory to inspect the selected covers and two fixed positions.
+
+For Windows, run the [registration-free probe](../../tools/windows-thumbnail-provider/README.md) against the packaged DLL and the system provider. Keep the first extraction separate from repeated calls. Run `apps/desktop/scripts/test-windows-thumbnails.ps1` to test installation and restoration in a temporary registry namespace. On a test profile, also check fresh Explorer filenames with and without the optional component and after an OTA update.
+
+For Windows 2.3 and later, stage the full installer and the smaller update with both checksums. Check the HTTP request log for a matching libmpv and confirm it requests only the smaller package. With a missing or different runtime the client should choose the full installer. Standalone execution of the smaller package must leave the installation unchanged.
+
+For an installed update, throttle the download and check the byte counter, percentage and speed. Interrupt a transfer and corrupt a package separately. Neither failure should launch setup. Retry a valid update, check that exactly one updated player opens and verify the retained settings. Run the interactive installer separately to check the normal finish page.
+
+Start with Windows. Use the [reference figures](roadmap.md#performance-references) to guide investigation. A measurement alone never blocks a build, merge or release. Report freezes, failure to release resources and lost playback as separate functional issues.
+
+1. Record the build or commit, OS, CPU, GPU and driver, display refresh, viewport in physical pixels, power mode, media, cache state, active decoder and plugin settings. Use the same machine, media and settings for the released build and the candidate. Keep separate reports for different machines. For context, repeat comparable scenarios in mpv, PotPlayer on Windows and VLC where available.
+2. Measure cold launch from process start to the first interactive window. Separately time an open in a running app to the first visible video frame, a browser request to the first visible browser view, and input to visible feedback. Report cold and warm runs separately. Retain sample counts and raw timings, and report medians and tail latency when the sample size supports it.
+3. Sample idle, browsing, preview playback, normal playback and the settled state after stop. Use the same settling interval and record it. Compare Windows private working set, process CPU and GPU memory separately. Repeat open, seek, loop and stop to distinguish retained caches from continuing growth. Record the equivalent OS metric by name on macOS and Linux.
+4. Compare 1080p, 4K and, where supported, 8K. Record codec, bit depth, source rate and hardware decode status. For effects, separate target rate, submitted base frames, generated frames and visible frame intervals. Note skipped frames, GPU waits and fallback behavior. A playback clock advancing alone cannot demonstrate visible output.
+
+## Published build upgrade
+
+The [automated fixture](../../.github/workflows/package-validation.yml) builds two versions from the same checkout. For the 2.1.0 migration, also test a real upgrade in a disposable account on each supported package path.
+
+1. Install the matching [published 2.0.5 package](https://github.com/AreChen/OpenPlayer/releases/tag/v2.0.5). Seed known history and resume positions, directory and media favorites, theme, keyboard shortcuts, playback bar visibility and an approved SDK 2.0.0 plugin. Keep a copy of the isolated profile.
+2. Play a different file and stream in Incognito. Turn it off during playback, stop and restart. Confirm the old entries remain visible and neither private item appears.
+3. Upgrade in place using the candidate installer or package. Relaunch with the same profile. Check playback, saved state and plugin actions. Unchanged packages should retain approval. Check that a changed plugin asks for approval again.
+4. Record the source and destination versions, package type, platform and result. Keep the existing cancellation, checksum failure and next-patch checks as separate evidence.
+
+## CUDA XeMFG and DLSS NR on Windows x64
+
+Use a Windows x64 profile with the verified runtimes, a 60 Hz display and a seekable local SDR clip with audio and an object moving a fixed distance in every source frame. Test a 10 fps clip and a 24 or 30 fps clip. Record the GPU, driver, display refresh, video size and active backend. Compare standard playback, CUDA XeMFG at 2×, 4× and 6×, DLSS NR, and both effects together. [CUDA XeMFG setup](../plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) · [DLSS NR setup](../plugins/native-sdk.md#dlss-nr-on-windows-x64)
+
+- Open both effects from the playback bar and from Settings. Hide one control and show a normally hidden plugin control. Relaunch and confirm the choices persist. Resize to a narrow window and open available controls from the overflow.
+- Capture the window at the display refresh rate and count the changes in the moving object's position against the capture timestamps. Confirm that the visible object moves through intermediate positions between consecutive source frames. Use a fast camera pointed at the display if desktop capture misses the video plane.
+- Compare a detailed video region with **Show original** and **Show enhanced** at the same paused timestamp and output size. Change style, strength, texture detail and local tone independently. Enable the automatic skin mask and change skin detail. Relaunch to verify the saved settings and frame rate limit.
+- Test 30 fps media at 4× with NR off and then with NR limited to 15 fps. Verify interpolation targets of 120 and 60 fps respectively, while the media clock keeps advancing at its normal speed. Confirm that GPU pressure can display base frames while recovering. Record the measured display cadence separately from the requested target.
+- With 30 fps media at 1280×720, switch NR and XeMFG in this order without reopening the file. Use 15 fps at 2×, 15 fps at 4×, 30 fps at 2×, 10 fps at 2× and finally 15 fps at 6×. After each change, allow one second to settle and measure six seconds of playback. Compare submitted source frames and additional frames queued separately. For the final step, 90 source frames and 450 additional frames describe the target on that timeline. Check for a frozen picture, effect restarts and long DXGI calls even if audio advances.
+- Switch between 2×, 4× and 6× in quick succession. Seek backwards and forwards during playback, including while the NR limit is active. Verify the first frame after a seek is a base frame and that interpolation resumes. Resize and disable each effect while the other is active.
+- Use two NVIDIA adapters with identical names. Confirm they appear once per physical GPU with distinct PCI addresses. Assign each effect to a different card, relaunch and verify the saved UUIDs and actual execution adapters. Repeat with both effects on the same card.
+- Loop a short clip with both effects enabled through several end-of-file boundaries. Verify that enhancement resumes after each boundary and that a stalled GPU queue gets a bounded rebuild while standard playback continues. Loop across two compatible clips and confirm the selected effects carry through the transition.
+- Exercise pause, resume, exact seek, seekbar drag, frame stepping, resize, fullscreen, and control and subtitle redraws. Check that GPUI controls remain visible and interactive, and verify that interpolation history resets across seeks and size changes.
+- Disable each effect and its plugin during playback. Stop, replace media and exit with effects active. Confirm that playback and controls continue when an effect is disabled, and that the runtime files are released when their effect stops.
+- Start with missing or mismatched DLLs, an unsupported adapter, HDR, an unknown frame rate or a stream. Confirm that the panel reports the condition and that standard playback is usable. Check the ordinary playback baseline on Windows, macOS and Linux, including X11 and Wayland.

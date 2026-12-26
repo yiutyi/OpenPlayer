@@ -1,0 +1,29 @@
+[workspace]
+members = [
+    "apps/desktop/native",
+    "crates/openplayer-backend-mpv",
+    "crates/openplayer-core",
+    "crates/openplayer-catalog",
+    "crates/openplayer-tasks",
+    "crates/openplayer-media-tools",
+    "crates/openplayer-integration",
+    "crates/openplayer-automation",
+    "crates/openplayer-control",
+    "crates/openplayer-media",
+    "crates/openplayer-metadata",
+    "crates/openplayer-sources",
+    "crates/openplayer-plugin-sdk",
+    "crates/openplayer-plugin-runtime",
+    "crates/openplayer-updater",
+    "crates/openplayer-storage",
+    "crates/openplayer-renderer",
+    "crates/openplayer-video-effects",
+    "tools/plugin-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "3.2.2"
+edition = "2024"
+license = "MIT"
+authors = ["OpenPlayer contributors"]

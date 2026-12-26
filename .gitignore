@@ -1,0 +1,46 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Generated leftovers in existing desktop checkouts
+/apps/desktop/node_modules/
+/apps/desktop/dist/
+/apps/desktop/.vite/
+/apps/desktop/native/gen/
+
+# Local media and generated assets
+/ANI/
+/media/
+/local-media/
+/fixtures/local/
+*.anim
+
+# Native dependency downloads and bundles
+/vendor/native/
+/dist/
+/bundle/
+*.dll
+!/crates/openplayer-plugin-runtime/tests/fixtures/api2/dlssnr.dll
+!/crates/openplayer-plugin-runtime/tests/fixtures/api2/xefg.dll
+*.dylib
+*.so
+*.so.*
+
+# Logs and local environment
+*.log
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Superpowers brainstorming artifacts
+/.superpowers/
+/docs/superpowers/
+
+# Browser automation artifacts
+/.playwright-mcp/

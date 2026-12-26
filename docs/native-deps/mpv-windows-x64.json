@@ -1,0 +1,21 @@
+{
+  "name": "mpv",
+  "platform": "windows-x64",
+  "source": "mpv-player/mpv",
+  "release": "v0.42.0",
+  "asset": "libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip",
+  "url": "https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip",
+  "sha256": "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce",
+  "runtimeSha256": "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4",
+  "license": "Official Windows LGPLv3 libmpv build. See LICENSE.LGPL in the upstream archive.",
+  "requiredFiles": [
+    "libmpv-2.dll",
+    "libmpv.dll.a",
+    "LICENSE.LGPL",
+    "include/mpv/client.h",
+    "include/mpv/render.h",
+    "include/mpv/render_d3d11.h",
+    "include/mpv/render_gl.h",
+    "include/mpv/stream_cb.h"
+  ]
+}

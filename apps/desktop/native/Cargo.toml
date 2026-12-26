@@ -1,0 +1,127 @@
+[package]
+name = "openplayer-desktop"
+default-run = "openplayer-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "openplayer_desktop_lib"
+
+[dependencies]
+openplayer-catalog = { path = "../../../crates/openplayer-catalog" }
+openplayer-tasks = { path = "../../../crates/openplayer-tasks" }
+openplayer-metadata = { path = "../../../crates/openplayer-metadata" }
+openplayer-sources = { path = "../../../crates/openplayer-sources" }
+openplayer-automation = { path = "../../../crates/openplayer-automation" }
+openplayer-integration = { path = "../../../crates/openplayer-integration" }
+openplayer-media-tools = { path = "../../../crates/openplayer-media-tools" }
+base64 = "0.23"
+redb = "5"
+openplayer-control = { path = "../../../crates/openplayer-control" }
+reqwest = { version = "0.13.3", default-features = false, features = ["http2", "native-tls", "system-proxy"] }
+openplayer-updater = { path = "../../../crates/openplayer-updater" }
+openplayer-plugin-runtime = { path = "../../../crates/openplayer-plugin-runtime" }
+openplayer-renderer = { path = "../../../crates/openplayer-renderer" }
+openplayer-backend-mpv = { path = "../../../crates/openplayer-backend-mpv" }
+openplayer-core = { path = "../../../crates/openplayer-core" }
+openplayer-media = { path = "../../../crates/openplayer-media" }
+openplayer-plugin-sdk = { path = "../../../crates/openplayer-plugin-sdk" }
+dirs = "6"
+anyhow = "1"
+gpui = { package = "gpui-fast", version = "=0.1.23", default-features = false }
+gpui-platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false }
+gpui-base = { version = "=1.0.0", default-features = false, features = ["gpui-fast"] }
+gpui-ce-motion = { version = "=0.4.0", default-features = false }
+hex = "0.4"
+getrandom = "0.4"
+httparse = "1"
+ignore = "0.4.35"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libmpv2 = { version = "7.0.1", default-features = false }
+libmpv2-sys = "4"
+raw-window-handle = "0.6"
+openplayer-storage = { path = "../../../crates/openplayer-storage" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tempfile = "3"
+tokio = { version = "1", features = ["time", "sync", "rt", "net", "io-util", "macros"] }
+pinyin = { version = "0.11", default-features = false, features = ["plain"] }
+unicode-normalization = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+jiff = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false, features = ["x11", "wayland"] }
+libc = "0.2"
+x11rb = "0.13"
+url = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui-platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false, features = ["font-kit", "runtime_shaders"] }
+libc = "0.2"
+security-framework = "3"
+objc2 = "0.6"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Share the scheduler's date types and use Windows' timezone rules.
+time = { version = "0.3", features = ["local-offset"] }
+windows-registry = "0.6"
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+openplayer-video-effects = { path = "../../../crates/openplayer-video-effects" }
+gpui-platform = { package = "gpui-fast-platform", version = "=0.1.23", default-features = false, features = ["windows-manifest-provided-by-host"] }
+rusty-leveldb = { version = "4.0.2", default-features = false }
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_DirectComposition",
+  "Win32_Graphics_DirectWrite",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus"] }
+
+[dev-dependencies]
+http = "1"

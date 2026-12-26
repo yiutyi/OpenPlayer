@@ -1,0 +1,966 @@
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context as _, Result, ensure};
+use gpui::{
+    AppContext, Application, AsyncApp, Bounds, TitlebarOptions, WindowBounds, WindowHandle,
+    WindowOptions, point, px, size,
+};
+use openplayer_plugin_sdk::FrameGenerationFactor;
+use serde_json::{Value, json};
+
+use super::PlayerView;
+mod memory;
+use crate::player::{
+    controller::Controller,
+    theme,
+    video::{VideoEffect, compute_adapters},
+};
+
+struct FocusTarget;
+impl gpui::Render for FocusTarget {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+    }
+}
+
+fn tick_ms() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.
+}
+
+#[test]
+#[ignore = "runs the player against an isolated Windows GPU profile"]
+fn probe_xemfg_cadence() -> Result<()> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../target/xe-stack-bench")
+        .canonicalize()?;
+    let profile =
+        PathBuf::from(std::env::var_os("APPDATA").context("isolated APPDATA")?).canonicalize()?;
+    ensure!(
+        profile.starts_with(&root) && profile != root,
+        "set an isolated APPDATA"
+    );
+    ensure!(
+        std::env::var("OPENPLAYER_WINDOWS_SMOKE_PROFILE")? == "cadence",
+        "isolated smoke profile"
+    );
+    let video = PathBuf::from(std::env::var_os("OPENPLAYER_BENCH_MEDIA").context("bench media")?);
+    ensure!(video.is_file(), "test media is missing");
+    let adapter = std::env::var("OPENPLAYER_BENCH_ADAPTER")
+        .ok()
+        .map(|value| value.parse::<u32>())
+        .transpose()?;
+    let variant = std::env::var("OPENPLAYER_BENCH_CASE")
+        .unwrap_or_else(|_| "nr15fg2,nr15fg4,nr30fg2,nr10fg2,nr15fg6".to_owned());
+    let w = std::env::var("OPENPLAYER_BENCH_WIDTH")
+        .ok()
+        .map(|s| s.parse::<u32>())
+        .transpose()?
+        .unwrap_or(1280);
+    ensure!((320..=3840).contains(&w), "invalid probe width");
+    let startup = variant == "library-start";
+    let extent_width = if startup { w as f32 } else { 1280. };
+    let meter = variant == "audio-meter";
+    if meter {
+        ensure!(
+            video
+                .file_name()
+                .is_some_and(|s| s == "quiet-continuous-test.mkv"),
+            "Use a quiet synthetic meter fixture"
+        );
+    }
+    let _preference = crate::player::remote_gpu::Preference::for_remote_session();
+    let platform = gpui_platform::current_platform(false);
+    let app = Application::with_platform(platform.clone()).with_assets(theme::Assets);
+    let outcome = Rc::new(RefCell::new(None));
+    let completion = outcome.clone();
+    app.run(move |cx| {
+        let open = (|| -> Result<_> {
+            let display = cx.primary_display().context("display unavailable")?;
+            let display_bounds = display.bounds();
+            let extent = size(px(extent_width), px(720.));
+            let origin = point(
+                display_bounds.origin.x
+                    + (display_bounds.size.width - extent.width - px(30.)).max(px(12.)),
+                display_bounds.origin.y + px(60.),
+            );
+            let bounds = Bounds {
+                origin,
+                size: extent,
+            };
+            eprintln!(
+                "CADENCE pid={} width={:?} height={:?}",
+                std::process::id(),
+                extent.width,
+                extent.height
+            );
+            Ok(cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    display_id: Some(display.id()),
+                    focus: variant == "audio-focus" || meter,
+                    inactive_frame_interval: if variant == "background-default" {
+                        WindowOptions::default().inactive_frame_interval
+                    } else {
+                        None
+                    },
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("OpenPlayer presentation test".into()),
+                        appears_transparent: true,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut view = PlayerView::new(
+                            adapter,
+                            Controller::new(if startup { vec![] } else { vec![video] }),
+                            platform,
+                            None,
+                            window,
+                            cx,
+                        );
+                        if !view.ui.muted && !meter {
+                            view.send("toggleMute", Value::Null, cx);
+                        }
+                        view
+                    })
+                },
+            ))
+        })();
+        match open {
+            Ok(window) => cx
+                .spawn(async move |cx| {
+                    let window = match window.await {
+                        Ok(window) => window,
+                        Err(error) => {
+                            *completion.borrow_mut() = Some(Err(error));
+                            cx.update(|app| app.quit());
+                            return;
+                        }
+                    };
+                    let result = exercise(window, cx, &variant, w).await;
+                    let _ = window.update(cx, |view, window, cx| {
+                        view.playback(openplayer_core::PlaybackCommand::Stop, cx);
+                        window.remove_window();
+                    });
+                    *completion.borrow_mut() = Some(result);
+                    cx.update(|app| app.quit());
+                })
+                .detach(),
+            Err(error) => {
+                *completion.borrow_mut() = Some(Err(error));
+                cx.quit();
+            }
+        }
+    });
+    outcome
+        .borrow_mut()
+        .take()
+        .context("probe exited before it reported")?
+}
+
+fn command(
+    window: WindowHandle<PlayerView>,
+    cx: &mut AsyncApp,
+    action: &'static str,
+    value: Value,
+) -> Result<()> {
+    window.update(cx, |view, _, cx| view.send(action, value, cx))
+}
+
+#[derive(Debug)]
+struct Snapshot {
+    ready: bool,
+    effects: Option<(bool, bool, u64, u64)>,
+    position: f64,
+    hwnd: isize,
+}
+
+fn sample(window: WindowHandle<PlayerView>, cx: &mut AsyncApp) -> Result<Snapshot> {
+    window.update(cx, |view, window, _| {
+        if let Some(error) = view.video_error.as_ref().or(view.ui.error.as_ref()) {
+            anyhow::bail!("player error: {error}");
+        }
+        Ok(Snapshot {
+            ready: window.visibility().is_visible() && view.ui.loaded && view.ui.advancing,
+            effects: view
+                .renderer
+                .as_ref()
+                .and_then(|renderer| renderer.bench_effect_counts()),
+            position: view
+                .controller
+                .plugin_local_video()
+                .and_then(|(mpv, _)| mpv.get_property("time-pos").ok())
+                .unwrap_or(view.ui.position),
+            hwnd: crate::player::hwnd(window)?,
+        })
+    })?
+}
+
+// A test window can exceed the physical desktop. This measures render
+// workload, not visible 4K scanout on a smaller monitor.
+unsafe extern "system" fn probe_size(
+    handle: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    _: usize,
+    _: usize,
+) -> isize {
+    use windows_sys::Win32::UI::{
+        Shell::DefSubclassProc,
+        WindowsAndMessaging::{MINMAXINFO, WM_GETMINMAXINFO},
+    };
+    let result = unsafe { DefSubclassProc(handle, message, wparam, lparam) };
+    if message == WM_GETMINMAXINFO && lparam != 0 {
+        // Windows passes a writable MINMAXINFO for this message only.
+        let info = unsafe { &mut *(lparam as *mut MINMAXINFO) };
+        info.ptMaxTrackSize.x = info.ptMaxTrackSize.x.max(4096);
+        info.ptMaxTrackSize.y = info.ptMaxTrackSize.y.max(2304);
+    }
+    result
+}
+
+async fn exercise(
+    window: WindowHandle<PlayerView>,
+    cx: &mut AsyncApp,
+    variant: &str,
+    width: u32,
+) -> Result<()> {
+    window.update(cx, |_, window, cx| -> Result<()> {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, ShowWindowAsync};
+        let handle = windows::Win32::Foundation::HWND(crate::player::hwnd(window)? as *mut _);
+        if width > 1920 {
+            use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+            ensure!(
+                unsafe { SetWindowSubclass(handle.0, Some(probe_size), 1, 0) } != 0,
+                "could not set probe tracking size"
+            );
+        }
+        let _ = unsafe { ShowWindowAsync(handle, SW_SHOWNOACTIVATE) };
+        cx.notify();
+        Ok(())
+    })??;
+    if variant == "library-start" {
+        return super::plugins::probe_library_start(window, cx).await;
+    }
+    let start = Instant::now();
+    loop {
+        let state = sample(window, cx)?;
+        if state.ready {
+            eprintln!("CADENCE hwnd={} elapsed={:.3}", state.hwnd, tick_ms());
+            break;
+        }
+        ensure!(
+            start.elapsed() < Duration::from_secs(12),
+            "playback did not start: {state:?}"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+    }
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    if variant == "memory" {
+        return memory::exercise(window, cx).await;
+    }
+    if variant == "browser-hover" {
+        return super::quick_open::probe_hover(window, cx).await;
+    }
+    if variant == "timeline-hover" {
+        return super::filmstrip::probe::run(window, cx).await;
+    }
+    if matches!(variant, "audio-focus" | "audio-inactive" | "audio-meter") {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SW_MINIMIZE, SW_SHOWNOACTIVATE, ShowWindowAsync,
+        };
+        let mpv = window
+            .update(cx, |v, _, _| v.controller.plugin_media().map(|(m, _)| m))?
+            .context("media")?;
+        let hwnd = windows::Win32::Foundation::HWND(sample(window, cx)?.hwnd as *mut _);
+        eprintln!(
+            "CADENCE ao={:?} buffer={:?}",
+            mpv.get_property::<String>("current-ao"),
+            mpv.get_property::<f64>("audio-buffer")
+        );
+        for (phase, mode) in [
+            ("initial", None),
+            ("defocused", None),
+            ("minimized", Some(SW_MINIMIZE)),
+            ("restored", Some(SW_SHOWNOACTIVATE)),
+        ] {
+            let other = if phase == "defocused" && variant != "audio-inactive" {
+                Some(
+                    cx.update(|app| {
+                        app.open_window(
+                            WindowOptions {
+                                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                                    origin: point(px(10.), px(10.)),
+                                    size: size(px(220.), px(90.)),
+                                })),
+                                ..Default::default()
+                            },
+                            |_, cx| cx.new(|_| FocusTarget),
+                        )
+                    })
+                    .await?,
+                )
+            } else {
+                None
+            };
+            if let Some(mode) = mode {
+                let _ = unsafe { ShowWindowAsync(hwnd, mode) };
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let active = window.update(cx, |_, w, _| {
+                (w.is_window_active(), w.visibility().is_visible())
+            })?;
+            let start = Instant::now();
+            let mut last = start;
+            let first = mpv.get_property::<f64>("audio-pts")?;
+            let mut audio = first;
+            let mut max_gap = Duration::ZERO;
+            let mut drift = 0f64;
+            for _ in 0..80 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let pts = mpv.get_property::<f64>("audio-pts")?;
+                if pts > audio {
+                    max_gap = max_gap.max(last.elapsed());
+                    last = Instant::now();
+                }
+                drift = drift.max((pts - first - start.elapsed().as_secs_f64()).abs());
+                audio = pts;
+            }
+            eprintln!(
+                "CADENCE {phase} active/visible={active:?} wall={:.2} audio={:.2} max_gap={:?} drift={drift:.3} A/V={:?}",
+                start.elapsed().as_secs_f64(),
+                audio - first,
+                max_gap.max(last.elapsed()),
+                mpv.get_property::<f64>("avsync")
+            );
+            if let Some(other) = other {
+                other.update(cx, |_, w, _| w.remove_window())?;
+            }
+        }
+        eprintln!("CADENCE end audio-focus");
+        return Ok(());
+    }
+    if matches!(variant, "background" | "background-default") {
+        let before = sample(window, cx)?;
+        for _ in 0..12 {
+            ensure!(
+                !window.update(cx, |_, w, _| w.is_window_active())?,
+                "Window received focus"
+            );
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+        }
+        let after = sample(window, cx)?;
+        ensure!(
+            after.ready && after.position > before.position,
+            "Background playback stopped"
+        );
+        eprintln!(
+            "CADENCE end {variant} inactive=true elapsed={:.2}",
+            after.position - before.position
+        );
+        return Ok(());
+    }
+    if variant == "presentation250" {
+        window.update(cx, |v, _, cx| {
+            v.monitor = true;
+            cx.notify();
+        })?;
+        for _ in 0..4 {
+            cx.background_executor()
+                .timer(Duration::from_millis(1400))
+                .await;
+            window.update(cx, |v, _, _| -> Result<()> {
+                let (mpv, _) = v.controller.plugin_media().context("no media")?;
+                let renderer = v.renderer.as_ref().context("renderer")?;
+                let report = renderer.report().context("missing submissions")?;
+                eprintln!(
+                    "CADENCE {:?} -> {:?}, decoder={:?}, drops={:?}/{:?}",
+                    renderer.source_label(),
+                    renderer.output_label(),
+                    mpv.get_property::<String>("hwdec-current"),
+                    mpv.get_property::<i64>("frame-drop-count"),
+                    mpv.get_property::<i64>("decoder-frame-drop-count")
+                );
+                for line in report.lines(false).into_iter().take(2) {
+                    eprintln!("CADENCE {line}");
+                }
+                Ok(())
+            })??;
+        }
+        eprintln!("CADENCE end {variant}");
+        return Ok(());
+    }
+    if variant == "picture250" {
+        command(window, cx, "settingsSection", json!("picture"))?;
+        window.update(cx, |v, _, cx| {
+            let mut pic = v.controller.picture;
+            pic.sdr_only = true;
+            v.change_picture(pic, cx);
+        })?;
+        let measure = |cx: &mut AsyncApp| {
+            window.update(cx, |v, _, _| -> Result<_> {
+                let r = v.renderer.as_ref().context("missing renderer")?;
+                eprintln!(
+                    "CADENCE color {:?} -> {:?}",
+                    r.source_label(),
+                    r.output_label()
+                );
+                ensure!(
+                    r.output_label() == Some("SDR · 10-bit"),
+                    "SDR fallback failed"
+                );
+                r.probe_gradient()
+            })
+        };
+        cx.background_executor()
+            .timer(Duration::from_millis(550))
+            .await;
+        let (levels, base) = measure(cx)??;
+        command(window, cx, "brightness", json!(125))?;
+        cx.background_executor()
+            .timer(Duration::from_millis(550))
+            .await;
+        let (_, brighter) = measure(cx)??;
+        eprintln!("CADENCE gradient {levels} levels, brightness sums {base} -> {brighter}");
+        ensure!(
+            levels > 256 && brighter > base,
+            "expected a 10-bit gradient and brighter image"
+        );
+        window.update(cx, |v, _, cx| v.change_picture(Default::default(), cx))?;
+        command(window, cx, "closeSettings", Value::Null)?;
+        // A resize must preserve the back buffer format and the new dimensions.
+        window.update(cx, |_, w, _| w.resize(size(px(940.), px(530.))))?;
+        cx.background_executor()
+            .timer(Duration::from_millis(550))
+            .await;
+        ensure!(measure(cx)??.0 > 256, "lost color depth on resize");
+        if let Ok(sdr) = std::env::var("OPENPLAYER_BENCH_SDR") {
+            let hdr = std::env::var("OPENPLAYER_BENCH_MEDIA")?;
+            for path in [&sdr, &hdr, &sdr, &hdr] {
+                window.update(cx, |v, _, cx| {
+                    v.playback(
+                        openplayer_core::PlaybackCommand::Open(vec![path.clone()]),
+                        cx,
+                    )
+                })?;
+                let start = Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    if window.update(cx, |v, _, _| {
+                        v.ui.loaded
+                            && v.ui.position > 0.15
+                            && v.picture_output()
+                                .is_some_and(|out| out.contains("8-bit") == (*path == sdr))
+                    })? {
+                        break;
+                    }
+                    ensure!(
+                        start.elapsed() < Duration::from_secs(8),
+                        "stale output after file change"
+                    );
+                }
+            }
+            eprintln!("CADENCE SDR and HDR switches passed");
+        }
+        eprintln!("CADENCE end {variant}");
+        return Ok(());
+    }
+    if variant == "high-depth" {
+        let supported = window.update(cx, |v, _, _| {
+            let (mpv, _) = v.controller.plugin_local_video()?;
+            for key in [
+                "video-params/pixelformat",
+                "video-params/plane-depth",
+                "video-params/hw-pixelformat",
+                "video-params/gamma",
+                "video-params/primaries",
+                "video-out-params/gamma",
+            ] {
+                eprintln!("CADENCE {key} {:?}", mpv.get_property::<String>(key));
+            }
+            super::plugins::frame_generation::enhancement_format_supported(&mpv)
+        })?;
+        ensure!(
+            supported == Some(false) && sample(window, cx)?.ready,
+            "expected standard playback"
+        );
+        eprintln!("CADENCE end high-depth");
+        return Ok(());
+    }
+    if variant == "native" {
+        window.update(cx, |v, _, cx| v.toggle_plugin("example.pass", cx))?;
+        command(
+            window,
+            cx,
+            "runPluginAction",
+            json!(["example.pass", "filter"]),
+        )?;
+        cx.background_executor()
+            .timer(Duration::from_millis(500))
+            .await;
+        command(window, cx, "setNeuralRendering", json!(true))?;
+        cx.background_executor().timer(Duration::from_secs(3)).await;
+        let last = sample(window, cx)?;
+        ensure!(
+            matches!(last.effects,Some((true,false,n,0)) if n>1),
+            "pass-through filter failed {last:?}"
+        );
+        eprintln!("CADENCE end native {last:?}");
+        return Ok(());
+    }
+    if variant == "catalog-load" {
+        let task = super::plugins::views::library::scan_fixture(cx)?;
+        let start = Instant::now();
+        let initial = sample(window, cx)?.position;
+        let mut gaps = Vec::new();
+        while start.elapsed() < Duration::from_secs(5) {
+            let at = Instant::now();
+            cx.background_executor()
+                .timer(Duration::from_millis(16))
+                .await;
+            gaps.push(at.elapsed().as_micros());
+        }
+        gaps.sort_unstable();
+        let advance = sample(window, cx)?.position - initial;
+        eprintln!(
+            "CADENCE library playback delta={advance:.3}s timer p95={}us max={}us",
+            gaps[gaps.len() * 95 / 100],
+            gaps.last().unwrap()
+        );
+        ensure!(advance > 0., "No playback");
+        if let Some(task) = task {
+            task.await?;
+        }
+        return Ok(());
+    }
+    if variant == "workspace310" {
+        return super::plugins::probe_workspace(window, cx).await;
+    }
+    if variant == "views240" {
+        return super::plugins::probe_240(window, cx).await;
+    }
+    if variant == "studio" {
+        return super::plugins::probe_studio(window, cx).await;
+    }
+    // The isolated benchmark profile receives external fixtures from the script.
+    // Never grant implicit trust to the same IDs in a normal player profile.
+    window.update(cx, |v, _, cx| {
+        for id in [
+            "dev.openplayer.capture.tools",
+            "dev.openplayer.network.stream",
+            "dev.openplayer.subtitle.typography",
+            "dev.openplayer.segment.export",
+            "dev.openplayer.iptv",
+            "dev.openplayer.dlssnr",
+            "dev.openplayer.xefg",
+        ] {
+            v.toggle_plugin(id, cx);
+        }
+    })?;
+    if variant == "disclosure" {
+        window.update(cx, |v, _, cx| {
+            v.playback(openplayer_core::PlaybackCommand::Stop, cx);
+            v.send("openPlugins", Value::Null, cx);
+        })?;
+        cx.background_executor()
+            .timer(Duration::from_millis(500))
+            .await;
+        for (id, open) in [
+            ("dev.openplayer.capture.tools", true),
+            ("dev.openplayer.dlssnr", true),
+            ("dev.openplayer.dlssnr", false),
+        ] {
+            window.update(cx, |v, _, cx| {
+                v.send("expandPluginSettings", json!(id), cx);
+            })?;
+            let start = Instant::now();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+                if window.update(cx, |v, _, _| v.plugin_details_settled(open.then_some(id)))? {
+                    break;
+                }
+                ensure!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "plugin disclosure did not settle for {id}"
+                );
+            }
+            eprintln!("CADENCE disclosure {id} open={open} {:?}", start.elapsed());
+        }
+        eprintln!("CADENCE end disclosure");
+        return Ok(());
+    }
+    if variant == "extensions" {
+        return super::plugins::probe_extensions(window, cx).await;
+    }
+    if variant == "plugins" {
+        return super::plugins::probe_views(window, cx).await;
+    }
+    // Apply the physical size after the normal player has fitted the clip.
+    let target = [width, width * 9 / 16];
+    window.update(cx, |_, window, _| {
+        let scale = window.scale_factor();
+        window.resize(size(px(width as f32 / scale), px(target[1] as f32 / scale)));
+    })?;
+    cx.background_executor()
+        .timer(Duration::from_millis(350))
+        .await;
+    let measured = window.update(cx, |_, window, _| {
+        let pixels = Bounds::new(point(px(0.), px(0.)), window.viewport_size())
+            .to_device_pixels(window.scale_factor())
+            .size;
+        [pixels.width.0 as u32, pixels.height.0 as u32]
+    })?;
+    ensure!(measured == target, "expected {target:?}, got {measured:?}");
+    eprintln!("CADENCE physical viewport {measured:?}");
+    command(
+        window,
+        cx,
+        "runPluginAction",
+        json!(["dev.openplayer.xefg", "open-frame-generation"]),
+    )?;
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    command(
+        window,
+        cx,
+        "runPluginAction",
+        json!(["dev.openplayer.dlssnr", "open-neural-rendering"]),
+    )?;
+    cx.background_executor()
+        .timer(Duration::from_millis(500))
+        .await;
+    command(window, cx, "closeSettings", Value::Null)?;
+    let adapters = compute_adapters()?;
+    for (index, device) in adapters.iter().enumerate() {
+        eprintln!("GPU {index} {} {}", device.name, device.pci);
+    }
+    for (key, effect) in [
+        ("OPENPLAYER_BENCH_NR_GPU", VideoEffect::NeuralRendering),
+        ("OPENPLAYER_BENCH_FG_GPU", VideoEffect::FrameGeneration),
+    ] {
+        let gpu = std::env::var(key)
+            .ok()
+            .map(|s| s.parse::<usize>())
+            .transpose()?
+            .map(|index| {
+                adapters
+                    .get(index)
+                    .map(|d| d.id)
+                    .context("unknown GPU index")
+            })
+            .transpose()?;
+        window.update(cx, |view, _, _| {
+            view.controller.set_compute_gpu(effect, gpu)
+        })?;
+    }
+    if variant == "rapid" || variant == "loop" {
+        window.update(cx, |view, _, cx| {
+            view.monitor = true;
+            cx.notify();
+        })?;
+    }
+    if variant == "rapid" {
+        return rapid_switches(window, cx).await;
+    }
+    let modes = [
+        ("plain", 0, None),
+        ("nr15", 15, None),
+        ("fg2", 0, Some(FrameGenerationFactor::X2)),
+        ("nr10solo", 10, None),
+        ("nr10coldfg2", 10, Some(FrameGenerationFactor::X2)),
+        ("nr15fg2", 15, Some(FrameGenerationFactor::X2)),
+        ("loop", 15, Some(FrameGenerationFactor::X2)),
+        ("nr15fg4", 15, Some(FrameGenerationFactor::X4)),
+        ("nr30fg2", 30, Some(FrameGenerationFactor::X2)),
+        ("nr10fg2", 10, Some(FrameGenerationFactor::X2)),
+        ("nr15after", 15, Some(FrameGenerationFactor::X2)),
+        ("nr10again", 10, Some(FrameGenerationFactor::X2)),
+        ("nr15fg6", 15, Some(FrameGenerationFactor::X6)),
+        ("fg4", 0, Some(FrameGenerationFactor::X4)),
+    ];
+    ensure!(
+        variant.split(',').all(|s| modes.iter().any(|m| m.0 == s)),
+        "unknown benchmark case"
+    );
+    for (name, nr, fg) in modes {
+        if !variant.split(',').any(|requested| requested == name) {
+            continue;
+        }
+        eprintln!("CADENCE switching {name} {:.3}", tick_ms());
+        command(
+            window,
+            cx,
+            "setNeuralRenderingRate",
+            json!(if nr == 0 { 15 } else { nr }),
+        )?;
+        command(window, cx, "setNeuralRendering", json!(nr > 0))?;
+        command(window, cx, "setFrameGeneration", json!(fg))?;
+        let start = Instant::now();
+        loop {
+            let state = sample(window, cx)?;
+            if state.ready
+                && state.effects.map(|stats| (stats.0, stats.1))
+                    == (nr > 0 || fg.is_some()).then_some((nr > 0, fg.is_some()))
+            {
+                break;
+            }
+            ensure!(
+                start.elapsed() < Duration::from_secs(22),
+                "{name} did not start: {state:?}"
+            );
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(900))
+            .await;
+        if name == "loop" {
+            command(window, cx, "loop", json!("one"))?;
+            for _ in 0..2 {
+                let duration = window.update(cx, |v, _, cx| {
+                    let duration = v.ui.duration;
+                    v.playback(
+                        openplayer_core::PlaybackCommand::SeekTo(duration - 0.65),
+                        cx,
+                    );
+                    duration
+                })?;
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                let state = sample(window, cx)?;
+                ensure!(
+                    duration > 5. && state.position < 5. && state.ready,
+                    "loop failed: {state:?}"
+                );
+                eprintln!("CADENCE loop to {state:?}");
+            }
+        }
+        let first = sample(window, cx)?;
+        eprintln!("CADENCE begin {name} {:.3} {first:?}", tick_ms());
+        if std::env::var_os("OPENPLAYER_TEST_SUBTITLE_LAYER").is_some() && (nr > 0 || fg.is_some())
+        {
+            let mut visible = false;
+            let mut cleared = false;
+            for _ in 0..24 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let (source, ink, cue) = window.update(cx, |v, _, _| -> Result<_> {
+                    let (source, ink) = v.renderer.as_ref().unwrap().subtitle_pixels()?;
+                    let (mpv, _) = v.controller.plugin_media().unwrap();
+                    ensure!(
+                        !mpv.get_property::<bool>("sub-visibility")?,
+                        "Native subtitle in input"
+                    );
+                    let cue = !mpv
+                        .get_property::<String>("sub-text")
+                        .unwrap_or_default()
+                        .is_empty();
+                    Ok((source, ink, cue))
+                })??;
+                ensure!(
+                    source == 0,
+                    "{name} bright subtitle pixels in enhancement input: {source}"
+                );
+                if !visible && cue && ink > 0 {
+                    command(window, cx, "togglePlayback", Value::Null)?;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(200))
+                        .await;
+                    window.update(cx, |v, _, _| -> Result<()> {
+                        let (source, ink) = v.renderer.as_ref().unwrap().subtitle_pixels()?;
+                        ensure!(
+                            !v.ui.playing && source == 0 && ink > 0,
+                            "Caption lost on pause"
+                        );
+                        Ok(())
+                    })??;
+                    command(window, cx, "togglePlayback", Value::Null)?;
+                    visible = true;
+                }
+                cleared |= visible && !cue && ink == 0;
+            }
+            eprintln!("CADENCE {name} clean_source=true subtitle={visible} clear={cleared}");
+            ensure!(visible && cleared, "{name} subtitle transitions failed");
+        } else {
+            cx.background_executor().timer(Duration::from_secs(6)).await;
+        }
+        let last = sample(window, cx)?;
+        eprintln!("CADENCE end {name} {:.3} {last:?}", tick_ms());
+        ensure!(
+            last.position > first.position,
+            "{name} playback clock stopped"
+        );
+        if nr > 0 || fg.is_some() {
+            let a = first.effects.context("effect stopped before sample")?;
+            let b = last.effects.context("effect stopped during sample")?;
+            ensure!(
+                (a.0, a.1) == (nr > 0, fg.is_some()) && (a.0, a.1) == (b.0, b.1),
+                "{name} lost effect"
+            );
+            ensure!(
+                b.2 > a.2,
+                "{name} video stopped while the media clock advanced"
+            );
+            ensure!(fg.is_none() || b.3 > a.3, "{name} generated no frames");
+            eprintln!(
+                "CADENCE {name}: {} source, {} additional",
+                b.2 - a.2,
+                b.3 - a.3
+            );
+        }
+    }
+    if std::env::var_os("OPENPLAYER_TEST_SUBTITLE_LAYER").is_some() {
+        command(window, cx, "setFrameGeneration", Value::Null)?;
+        command(window, cx, "setNeuralRendering", json!(false))?;
+        cx.background_executor()
+            .timer(Duration::from_millis(350))
+            .await;
+        window.update(cx, |v, _, _| -> Result<()> {
+            let (mpv, _) = v.controller.plugin_media().unwrap();
+            ensure!(
+                v.subtitle_output().is_none() && mpv.get_property::<bool>("sub-visibility")?,
+                "Native subtitles not restored"
+            );
+            Ok(())
+        })??;
+        eprintln!("CADENCE restored native subtitles");
+    }
+    Ok(())
+}
+
+async fn rapid_switches(window: WindowHandle<PlayerView>, cx: &mut AsyncApp) -> Result<()> {
+    command(window, cx, "setNeuralRenderingRate", json!(15))?;
+    command(window, cx, "setNeuralRendering", json!(true))?;
+    command(
+        window,
+        cx,
+        "setFrameGeneration",
+        json!(FrameGenerationFactor::X6),
+    )?;
+    let start = Instant::now();
+    loop {
+        let state = sample(window, cx)?;
+        if state
+            .effects
+            .is_some_and(|stats| stats.0 && stats.1 && stats.3 > 0)
+        {
+            break;
+        }
+        ensure!(
+            start.elapsed() < Duration::from_secs(20),
+            "failed to enter both effects: {state:?}"
+        );
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+    }
+    command(window, cx, "openPlugins", Value::Null)?;
+    for round in 0..28 {
+        let (cap, factor) = [
+            (10, FrameGenerationFactor::X2),
+            (15, FrameGenerationFactor::X4),
+            (10, FrameGenerationFactor::X2),
+            (30, FrameGenerationFactor::X6),
+        ][round % 4];
+        eprintln!(
+            "CADENCE rapid round {round} NR={cap} MFG={factor:?} {:.3}",
+            tick_ms()
+        );
+        if round % 4 == 0 {
+            window.update(cx, |v, _, cx| {
+                v.configure_video_option(
+                    VideoEffect::NeuralRendering,
+                    "style".into(),
+                    (round % 3).to_string(),
+                    cx,
+                )
+            })?;
+        }
+        command(window, cx, "setNeuralRenderingRate", json!(cap))?;
+        if round % 5 == 0 {
+            cx.background_executor()
+                .timer(Duration::from_millis(105))
+                .await;
+        }
+        command(window, cx, "setFrameGeneration", json!(factor))?;
+        if round % 7 == 5 {
+            window.update(cx, |view, _, cx| {
+                view.playback(
+                    openplayer_core::PlaybackCommand::SeekTo(13.0 + round as f64),
+                    cx,
+                )
+            })?;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(160))
+            .await;
+    }
+    command(window, cx, "closeSettings", Value::Null)?;
+    command(window, cx, "setNeuralRenderingRate", json!(10))?;
+    command(
+        window,
+        cx,
+        "setFrameGeneration",
+        json!(FrameGenerationFactor::X2),
+    )?;
+    cx.background_executor().timer(Duration::from_secs(2)).await;
+    let first = sample(window, cx)?;
+    eprintln!("CADENCE begin rapid_final {:.3} {first:?}", tick_ms());
+    cx.background_executor().timer(Duration::from_secs(6)).await;
+    let last = sample(window, cx)?;
+    eprintln!("CADENCE end rapid_final {:.3} {last:?}", tick_ms());
+    ensure!(
+        last.position > first.position,
+        "video clock stopped after rapid switches"
+    );
+    let report = window
+        .update(cx, |view, _, _| {
+            view.renderer
+                .as_ref()
+                .and_then(|renderer| renderer.report())
+        })?
+        .context("Missing GPU report")?;
+    for line in report.lines(false) {
+        eprintln!("CADENCE metrics {line}");
+    }
+    let first = first
+        .effects
+        .context("effects stopped before the final sample")?;
+    let last = last
+        .effects
+        .context("effects stopped during the final sample")?;
+    ensure!(
+        last.2 > first.2 && last.3 > first.3,
+        "late phases lost video or interpolation"
+    );
+    Ok(())
+}

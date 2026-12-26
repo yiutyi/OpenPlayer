@@ -1,0 +1,597 @@
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{API_VERSION, ImageFormat, RecordingEncoding, RecordingFormat, SubtitleStyleSetting};
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalizedText {
+    pub en: String,
+    pub zh_cn: String,
+}
+
+impl LocalizedText {
+    pub fn new(en: impl Into<String>, zh_cn: impl Into<String>) -> Self {
+        Self {
+            en: en.into(),
+            zh_cn: zh_cn.into(),
+        }
+    }
+
+    pub fn get(&self, is_chinese: bool) -> &str {
+        if is_chinese { &self.zh_cn } else { &self.en }
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        self.valid_with_limit(256)
+    }
+
+    fn valid_with_limit(&self, limit: usize) -> bool {
+        [&self.en, &self.zh_cn]
+            .into_iter()
+            .all(|s| human_text(s, limit))
+    }
+}
+
+pub(crate) fn human_text(text: &str, limit: usize) -> bool {
+    !text.trim().is_empty() && text.len() <= limit && !text.chars().any(char::is_control)
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    Service,
+    AudioRead,
+    SubtitleRead,
+    SubtitleWrite,
+    MediaInfo,
+    NativeView,
+    PlaybackRead,
+    PlaybackSeek,
+    VideoSessions,
+    BrowserSelection,
+    Network,
+    Storage,
+    Export,
+    OpenStream,
+    Capture,
+    SubtitleStyle,
+    FrameGeneration,
+    NeuralRendering,
+    /// List media within a directory selected and authorized by the user.
+    MediaList,
+    /// Read frame content independently of the ability to save a capture.
+    FrameRead,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum NativePanel {
+    Capture,
+    SubtitleStyle,
+    FrameGeneration,
+    NeuralRendering,
+}
+
+impl NativePanel {
+    pub const fn permission(self) -> Permission {
+        match self {
+            Self::Capture => Permission::Capture,
+            Self::SubtitleStyle => Permission::SubtitleStyle,
+            Self::FrameGeneration => Permission::FrameGeneration,
+            Self::NeuralRendering => Permission::NeuralRendering,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum HostAction {
+    OpenService {
+        #[serde(rename = "minimumHostVersion")]
+        minimum_host_version: String,
+    },
+    OpenView {
+        view: crate::View,
+    },
+    OpenStreamDialog,
+    OpenPanel {
+        panel: NativePanel,
+    },
+    CaptureScreenshot,
+    CaptureScreenshotAs {
+        format: ImageFormat,
+    },
+    StartRecording {
+        format: RecordingFormat,
+    },
+    StartRecordingEncoded {
+        format: RecordingFormat,
+        encoding: RecordingEncoding,
+    },
+    StopRecording {},
+    SetSubtitleStyle {
+        setting: SubtitleStyleSetting,
+    },
+    ResetSubtitleStyle {},
+    SetSubtitleScale {
+        scale: f64,
+    },
+    /// Open the player's frame generation settings.
+    OpenFrameGeneration {},
+    /// Open the player's neural rendering settings.
+    OpenNeuralRendering {},
+}
+
+impl HostAction {
+    pub fn permission(&self) -> Permission {
+        match self {
+            Self::OpenService { .. } => Permission::Service,
+            Self::OpenView { .. } => Permission::NativeView,
+            Self::OpenPanel { panel } => panel.permission(),
+            Self::OpenStreamDialog => Permission::OpenStream,
+            Self::CaptureScreenshot
+            | Self::CaptureScreenshotAs { .. }
+            | Self::StartRecording { .. }
+            | Self::StartRecordingEncoded { .. }
+            | Self::StopRecording {} => Permission::Capture,
+            Self::SetSubtitleScale { .. }
+            | Self::SetSubtitleStyle { .. }
+            | Self::ResetSubtitleStyle {} => Permission::SubtitleStyle,
+            Self::OpenFrameGeneration {} => Permission::FrameGeneration,
+            Self::OpenNeuralRendering {} => Permission::NeuralRendering,
+        }
+    }
+
+    /// Resolve a native settings panel, including commands from older SDK 2 manifests.
+    pub fn panel(&self) -> Option<NativePanel> {
+        match self {
+            Self::OpenPanel { panel } => Some(*panel),
+            Self::OpenFrameGeneration {} => Some(NativePanel::FrameGeneration),
+            Self::OpenNeuralRendering {} => Some(NativePanel::NeuralRendering),
+            _ => None,
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::SetSubtitleScale { scale } => {
+                SubtitleStyleSetting::Scale { value: *scale }.validate()
+            }
+            Self::SetSubtitleStyle { setting } => setting.validate(),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Output frames per source frame for an enabled frame generation mode.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+#[serde(try_from = "u32", into = "u32")]
+pub enum FrameGenerationFactor {
+    X2 = 2,
+    X3 = 3,
+    X4 = 4,
+    X5 = 5,
+    X6 = 6,
+}
+
+impl FrameGenerationFactor {
+    pub const fn from_multiplier(multiplier: u32) -> Option<Self> {
+        match multiplier {
+            2 => Some(Self::X2),
+            3 => Some(Self::X3),
+            4 => Some(Self::X4),
+            5 => Some(Self::X5),
+            6 => Some(Self::X6),
+            _ => None,
+        }
+    }
+
+    pub const fn multiplier(self) -> u32 {
+        self as u32
+    }
+
+    /// Bound the backend's additional-frame count to the factors the player can offer.
+    pub const fn max_supported(max_interpolations: u32) -> Option<Self> {
+        if max_interpolations >= Self::X6.multiplier() - 1 {
+            Some(Self::X6)
+        } else {
+            Self::from_multiplier(max_interpolations + 1)
+        }
+    }
+}
+
+impl TryFrom<u32> for FrameGenerationFactor {
+    type Error = &'static str;
+
+    fn try_from(multiplier: u32) -> Result<Self, Self::Error> {
+        Self::from_multiplier(multiplier).ok_or("frame generation factor must be between 2 and 6")
+    }
+}
+
+impl From<FrameGenerationFactor> for u32 {
+    fn from(factor: FrameGenerationFactor) -> Self {
+        factor.multiplier()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub id: String,
+    pub label: LocalizedText,
+    pub command: HostAction,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Runtime {
+    Wasm,
+    Native,
+    Service,
+}
+
+impl Runtime {
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Wasm => "wasm",
+            Self::Native => "dll",
+            Self::Service => "exe",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaybackControlIcon {
+    #[default]
+    Plugin,
+    Frames,
+    Sparkles,
+    Subtitles,
+    Typography,
+    Camera,
+    Stream,
+}
+
+/// A host-rendered playback bar control for this plugin's declared actions.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaybackControl {
+    #[serde(default)]
+    pub icon: PlaybackControlIcon,
+    /// Action IDs in display order.
+    pub actions: Vec<String>,
+    /// Initial visibility before the user chooses whether to show this control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_visible: bool,
+}
+
+/// A native surface that can show a plugin's declared actions.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelSlot {
+    Tracks,
+    Titlebar,
+    PlayerMenu,
+    BrowserMedia,
+    BrowserFolder,
+    Shortcuts,
+}
+
+/// An ordered group of actions surfaced in an existing player panel.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PanelContribution {
+    pub slot: PanelSlot,
+    #[serde(default)]
+    pub icon: PlaybackControlIcon,
+    pub actions: Vec<String>,
+}
+
+/// A public GitHub repository and its exact manifest filename in Releases.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginRepository {
+    pub owner: String,
+    pub name: String,
+    pub manifest: String,
+}
+
+impl PluginRepository {
+    /// The canonical source link to display for a validated manifest.
+    pub fn url(&self) -> String {
+        format!("https://github.com/{}/{}", self.owner, self.name)
+    }
+
+    pub fn valid(&self) -> bool {
+        let owner = self.owner.as_bytes();
+        let valid_name = |text: &str, limit| {
+            !matches!(text, "" | "." | "..")
+                && text.len() <= limit
+                && text
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        };
+        owner.len() <= 39
+            && owner.first().is_some_and(u8::is_ascii_alphanumeric)
+            && owner.last().is_some_and(u8::is_ascii_alphanumeric)
+            && owner
+                .iter()
+                .all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+            && valid_name(&self.name, 100)
+            && self
+                .manifest
+                .strip_suffix(".opplugin.json")
+                .is_some_and(|stem| valid_name(stem, 100))
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginManifest {
+    pub api_version: u32,
+    pub id: String,
+    pub version: String,
+    pub name: LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<PluginRepository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<Runtime>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub video_settings: Vec<crate::VideoSetting>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<crate::Setting>,
+    /// A monochrome stroke path in a 24 by 24 grid. No markup or external assets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_path: Option<String>,
+    pub permissions: Vec<Permission>,
+    pub actions: Vec<Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback_control: Option<PlaybackControl>,
+    /// Background alpha for in-player panels. Omit to follow the player's
+    /// playback controls setting. Does not affect content or window opacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_opacity: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_contributions: Vec<PanelContribution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_host_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<crate::AiSupport>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<crate::ToolDeclaration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provides: Vec<crate::CapabilityProvider>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<crate::CapabilityRequirement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media_sources: Vec<crate::SourceDeclaration>,
+}
+
+pub(crate) fn identifier(text: &str) -> bool {
+    text.len() <= 96
+        && text.split('.').all(|segment| {
+            segment
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_lowercase)
+                && segment
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'-')
+        })
+}
+
+impl PluginManifest {
+    pub fn actions_for<'a>(&'a self, ids: &'a [String]) -> impl Iterator<Item = &'a Action> {
+        ids.iter()
+            .filter_map(|id| self.actions.iter().find(|action| &action.id == id))
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !matches!(self.api_version, API_VERSION | crate::API_VERSION_3) {
+            return Err(format!("unsupported plugin API {}", self.api_version));
+        }
+        if !identifier(&self.id) || !self.id.contains('.') {
+            return Err("expected a dotted lowercase plugin ID".into());
+        }
+        semver::Version::parse(&self.version).map_err(|err| err.to_string())?;
+        if !self.name.valid() || !(1..=32).contains(&self.actions.len()) {
+            return Err("expected a localized plugin name and 1–32 actions".into());
+        }
+        if self
+            .author
+            .as_ref()
+            .is_some_and(|author| !human_text(author, 128))
+        {
+            return Err("invalid plugin author".into());
+        }
+        if self
+            .description
+            .as_ref()
+            .is_some_and(|description| !description.valid_with_limit(768))
+        {
+            return Err("invalid plugin description".into());
+        }
+        if self
+            .repository
+            .as_ref()
+            .is_some_and(|repository| !repository.valid())
+        {
+            return Err(
+                "expected a GitHub owner, repository and .opplugin.json release asset".into(),
+            );
+        }
+        crate::settings::validate(self)?;
+        let service = self.runtime == Some(Runtime::Service);
+        if service != self.permissions.contains(&Permission::Service)
+            || self
+                .actions
+                .iter()
+                .any(|a| service != matches!(a.command, HostAction::OpenService { .. }))
+            || (service && self.actions.len() != 1)
+        {
+            return Err(
+                "Service packages require the service permission and one openService action".into(),
+            );
+        }
+        if let HostAction::OpenService {
+            minimum_host_version,
+        } = &self.actions[0].command
+        {
+            let version =
+                semver::Version::parse(minimum_host_version).map_err(|e| e.to_string())?;
+            if version < semver::Version::new(2, 3, 0)
+                || version.major > 3
+                || !version.pre.is_empty()
+            {
+                return Err("Expected a stable service host version >= 2.3.0".into());
+            }
+        }
+        if self.runtime == Some(Runtime::Native)
+            && !(self.actions.len() == 1
+                && self.permissions.len() == 1
+                && matches!(
+                    self.actions[0].command,
+                    HostAction::OpenPanel {
+                        panel: NativePanel::FrameGeneration | NativePanel::NeuralRendering
+                    }
+                ))
+        {
+            return Err(
+                "native DLL packages must declare exactly one video effect panel and permission"
+                    .into(),
+            );
+        }
+        let mut names = HashSet::new();
+        if !self.video_settings.is_empty()
+            && (self.runtime != Some(Runtime::Native)
+                || self.video_settings.len() > crate::native::MAX_SETTINGS
+                || self
+                    .video_settings
+                    .iter()
+                    .any(|s| !s.valid() || !names.insert(&s.id)))
+        {
+            return Err("invalid native video settings".into());
+        }
+        let permissions: HashSet<_> = self.permissions.iter().collect();
+        if permissions.len() != self.permissions.len() {
+            return Err("duplicate permission".into());
+        }
+        let mut ids = HashSet::new();
+        for action in &self.actions {
+            if !identifier(&action.id) || !ids.insert(action.id.as_str()) || !action.label.valid() {
+                return Err(format!("invalid or duplicate action {}", action.id));
+            }
+            if !self.permissions.contains(&action.command.permission()) {
+                return Err(format!(
+                    "action {} lacks its required permission",
+                    action.id
+                ));
+            }
+            action.command.validate()?;
+            if let HostAction::OpenView { view } = &action.command {
+                if self.runtime != Some(Runtime::Wasm) {
+                    return Err("views require a Wasm guest".into());
+                }
+                view.validate(&self.permissions)?;
+            }
+        }
+        if self
+            .panel_opacity
+            .is_some_and(|alpha| !(0.0..=1.0).contains(&alpha))
+        {
+            return Err("panelOpacity must be between 0 and 1".into());
+        }
+        if let Some(control) = &self.playback_control {
+            validate_action_references("playback control", &control.actions, &ids)?;
+        }
+        if self
+            .icon_path
+            .as_deref()
+            .is_some_and(|s| !valid_icon_path(s))
+        {
+            return Err("invalid 24x24 plugin icon path".into());
+        }
+        let mut slots = HashSet::new();
+        for contribution in &self.panel_contributions {
+            if !slots.insert(contribution.slot) {
+                return Err("duplicate panel contribution slot".into());
+            }
+            validate_action_references("panel contribution", &contribution.actions, &ids)?;
+            if matches!(contribution.slot,PanelSlot::BrowserMedia | PanelSlot::BrowserFolder)
+                && (!self.permissions.contains(&Permission::BrowserSelection)
+                    || !self.actions_for(&contribution.actions).all(|a|matches!(&a.command,HostAction::OpenView{view} if semver::Version::parse(&view.minimum_host_version).is_ok_and(|v|v>=semver::Version::new(2,2,0))))) {
+                return Err("browser contributions require browserSelection and a 2.2 view".into());
+            }
+        }
+        self.validate_extensions()?;
+        self.validate_sources()
+    }
+
+    pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
+        let manifest: Self = serde_json::from_slice(bytes).map_err(|err| err.to_string())?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    pub fn to_json(&self) -> Result<String, String> {
+        self.validate()?;
+        serde_json::to_string_pretty(self).map_err(|err| err.to_string())
+    }
+}
+
+/// A small absolute-command subset keeps the asset parser independent of arbitrary SVG.
+pub fn valid_icon_path(path: &str) -> bool {
+    if path.len() > 1024 || !path.starts_with('M') {
+        return false;
+    }
+    let mut tokens = path.split_ascii_whitespace();
+    let mut draws = false;
+    while let Some(op) = tokens.next() {
+        let count = match op {
+            "M" | "L" => 2,
+            "H" | "V" => 1,
+            "Q" => 4,
+            "C" => 6,
+            "Z" => 0,
+            _ => return false,
+        };
+        draws |= op != "M" && op != "Z";
+        for _ in 0..count {
+            let Some(n) = tokens.next() else { return false };
+            if !n.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                || !n.parse::<f32>().is_ok_and(|v| (0.0..=24.0).contains(&v))
+            {
+                return false;
+            }
+        }
+    }
+    draws
+}
+
+fn validate_action_references(
+    placement: &str,
+    actions: &[String],
+    declared: &HashSet<&str>,
+) -> Result<(), String> {
+    if actions.is_empty() {
+        return Err(format!("expected at least one {placement} action"));
+    }
+    let mut selected = HashSet::new();
+    for id in actions {
+        if !declared.contains(id.as_str()) {
+            return Err(format!("unknown {placement} action {id}"));
+        }
+        if !selected.insert(id.as_str()) {
+            return Err(format!("duplicate {placement} action {id}"));
+        }
+    }
+    Ok(())
+}

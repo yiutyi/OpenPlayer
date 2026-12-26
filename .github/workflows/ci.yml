@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_UPGRADE: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  native:
+    name: Native Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Install Linux native libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          bash apps/desktop/scripts/install-linux-build-deps.sh
+      - name: Restore Windows libmpv
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./apps/desktop/scripts/restore-windows-mpv.ps1
+          (Resolve-Path vendor/native/mpv/windows-x64).Path >> $env:GITHUB_PATH
+      - name: Install macOS libmpv
+        if: runner.os == 'macOS'
+        run: |
+          bash apps/desktop/scripts/restore-macos-mpv.sh
+      - name: Check formatting and release metadata
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          node apps/desktop/scripts/verify-release.mjs
+          node --test apps/desktop/scripts/package-sizes.test.mjs
+          git diff-tree --check HEAD^ HEAD
+      - name: Build the Rust SDK guest example
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked -p openplayer-plugin-sdk --example smart_capture --no-default-features --release --target wasm32-unknown-unknown
+      - name: Exercise the plugin developer workflow
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p openplayer-plugin
+          cli=target/debug/openplayer-plugin
+          "$cli" new example.stream "$RUNNER_TEMP/example-stream"
+          "$cli" package "$RUNNER_TEMP/example-stream" "$RUNNER_TEMP/plugin-release"
+          "$cli" check "$RUNNER_TEMP/plugin-release/example.stream.opplugin.json"
+          inspector=tools/plugin-cli/examples/inspector
+          cargo fmt --manifest-path "$inspector/Cargo.toml" -- --check
+          cargo clippy --locked --manifest-path "$inspector/Cargo.toml" --all-targets -- -D warnings
+          "$cli" package "$inspector" "$RUNNER_TEMP/inspector"
+          "$cli" check "$RUNNER_TEMP/inspector/example.inspector.opplugin.json"
+          "$cli" pair tools/plugin-cli/examples/time-consumer tools/plugin-cli/examples/time-provider
+          "$cli" test tools/plugin-cli/examples/http-source
+          cargo test --locked -p openplayer-desktop --lib independent_wasm_source_end_to_end -- --ignored
+      - name: Check native runtime dependencies
+        shell: bash
+        run: |
+          cargo tree --locked -p openplayer-desktop -e normal,build --prefix none > "$RUNNER_TEMP/runtime-deps.txt"
+          if grep -E '^(tauri|tao|wry|webview2|webkit2gtk)(-| )' "$RUNNER_TEMP/runtime-deps.txt"; then exit 1; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # GPUI silently falls back to NoopTextSystem without font-kit.
+            features=$(cargo tree --locked -p openplayer-desktop -e normal -i gpui-fast-macos --depth 0 --format '{f}')
+            if [[ ",$features," != *,font-kit,* ]]; then
+              echo "::error::The macOS player requires GPUI font-kit to render UI text"
+              exit 1
+            fi
+          fi
+          cargo tree --locked -p openplayer-core -p openplayer-media -p openplayer-catalog -p openplayer-tasks -e normal,build --prefix none > "$RUNNER_TEMP/core-deps.txt"
+          if grep -E '^(gpui|libmpv2|redb|openplayer-desktop|openplayer-backend-mpv)(-| )' "$RUNNER_TEMP/core-deps.txt"; then exit 1; fi
+          cargo tree --locked -p openplayer-renderer -p openplayer-video-effects -e normal,build --prefix none > "$RUNNER_TEMP/render-deps.txt"
+          if grep -E '^(gpui|redb|openplayer-desktop)(-| )' "$RUNNER_TEMP/render-deps.txt"; then exit 1; fi
+          cargo tree --locked -p openplayer-plugin-runtime -p openplayer-plugin -p openplayer-updater -p openplayer-storage -p openplayer-sources -p openplayer-metadata -e normal,build --prefix none > "$RUNNER_TEMP/plugin-deps.txt"
+          if grep -E '^(gpui|libmpv2|openplayer-desktop|openplayer-renderer|openplayer-backend-mpv)(-| )' "$RUNNER_TEMP/plugin-deps.txt"; then exit 1; fi
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo run --locked -p openplayer-desktop -- --version

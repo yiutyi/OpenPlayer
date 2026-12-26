@@ -1,0 +1,293 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v2.*"
+      - "v3.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable 2.x or 3.x tag (for example v3.0.0)"
+        required: true
+        default: "v3.0.0"
+        type: string
+      stage_release:
+        description: "Stage a GitHub draft from this exact source commit"
+        default: false
+        type: boolean
+      auto_publish:
+        description: "Stage and publish from main once CI and all installed-package tests pass"
+        default: false
+        type: boolean
+      publish:
+        description: "Publish a previously staged and accepted draft"
+        default: false
+        type: boolean
+      candidate_run_id:
+        description: "Actions run ID that staged and validated the exact release files"
+        type: string
+      native_verification:
+        description: "URL to the manual native acceptance record for that run and its package hashes"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Pin release source
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      commit: ${{ steps.source.outputs.commit }}
+      stage: ${{ steps.source.outputs.stage }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact commit, tag, and notes
+        id: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          STAGE_RELEASE: ${{ github.event_name == 'push' || inputs.stage_release || inputs.auto_publish }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[23]\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Expected a stable 2.x or 3.x tag, got $RELEASE_TAG" >&2
+            exit 1
+          fi
+          commit="$(git rev-parse HEAD)"
+          if [[ "$STAGE_RELEASE" == true ]]; then
+            if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+              test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$commit"
+            fi
+            git merge-base --is-ancestor "$commit" refs/remotes/origin/main
+          fi
+          test -s "docs/releases/$RELEASE_TAG.md"
+          {
+            echo "tag=$RELEASE_TAG"
+            echo "commit=$commit"
+            echo "stage=$STAGE_RELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Create or verify draft
+    needs: prepare
+    if: needs.prepare.outputs.stage == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - name: Stage release notes and pin the draft target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          if draft="$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish)"; then
+            jq -e --arg sha "$RELEASE_COMMIT" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+            gh release edit "$RELEASE_TAG" --notes-file "docs/releases/$RELEASE_TAG.md" --latest=false
+          else
+            gh release create "$RELEASE_TAG" --draft --latest=false --target "$RELEASE_COMMIT" \
+              --title "OpenPlayer ${RELEASE_TAG#v}" --notes-file "docs/releases/$RELEASE_TAG.md"
+          fi
+
+  packages:
+    name: Build ${{ matrix.platform }} packages
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-latest
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: macos-x64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-desktop-packages
+        with:
+          tag: ${{ needs.prepare.outputs.tag }}
+          output: packages
+      - uses: actions/upload-artifact@v6
+        with:
+          name: openplayer-${{ matrix.platform }}
+          path: packages
+          if-no-files-found: error
+          overwrite: true
+
+  stage-assets:
+    name: Verify and upload all draft assets
+    needs: [prepare, draft, packages]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          path: candidates
+          pattern: openplayer-*
+      - name: Check package checksums and provenance
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          node apps/desktop/scripts/stage-release-packages.mjs assemble \
+            "$RELEASE_TAG" "$RELEASE_COMMIT" candidates release-files
+      - uses: actions/upload-artifact@v6
+        with:
+          name: openplayer-release-files
+          path: release-files
+          if-no-files-found: error
+          overwrite: true
+      - name: Upload release files to the matching draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          draft="$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets)"
+          jq -e --arg sha "$RELEASE_COMMIT" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+          while IFS= read -r asset; do
+            test -f "release-files/$asset"
+          done < <(jq -r '.assets[].name' <<< "$draft")
+          gh release upload "$RELEASE_TAG" release-files/* --clobber
+          draft_url="$(gh release view "$RELEASE_TAG" --json url --jq .url)"
+          printf 'Draft %s for commit `%s`\n\n%s\n' \
+            "$RELEASE_TAG" "$RELEASE_COMMIT" "$draft_url" >> "$GITHUB_STEP_SUMMARY"
+
+  package-validation:
+    name: Native installation and upgrade validation
+    needs: [prepare, packages]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.packages.result == 'success' || needs.packages.result == 'failure') }}
+    uses: ./.github/workflows/package-validation.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+      commit: ${{ needs.prepare.outputs.commit }}
+
+  publish:
+    name: Publish the verified draft
+    concurrency:
+      group: openplayer-publish-stable
+      cancel-in-progress: false
+    needs: [prepare, stage-assets, package-validation]
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') ||
+       (needs.stage-assets.result == 'success' && needs.package-validation.result == 'success' &&
+        ((github.event_name == 'workflow_dispatch' && inputs.auto_publish && github.ref == 'refs/heads/main') ||
+         (github.event_name == 'push' && vars.OPENPLAYER_AUTO_PUBLISH == 'true'))))
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify successful staged run and native acceptance record
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          NATIVE_VERIFICATION: ${{ inputs.native_verification }}
+        run: |
+          test "$GITHUB_REF" == refs/heads/main
+          [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ ]]
+          if [[ ! "$NATIVE_VERIFICATION" =~ ^https://[^[:space:]]+$ ]]; then
+            echo 'Supply the native acceptance record for the exact candidate package hashes.' >&2
+            exit 1
+          fi
+          candidate_api="repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID"
+          candidate="$(gh api "$candidate_api")"
+          commit="$(jq -er 'select(.conclusion == "success" and .path == ".github/workflows/release.yml") | .head_sha' <<< "$candidate")"
+          git merge-base --is-ancestor "$commit" refs/remotes/origin/main
+          run_attempt="$(jq -er '.run_attempt' <<< "$candidate")"
+          gh api "$candidate_api/attempts/$run_attempt/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.name == "Verify and upload all draft assets") | .conclusion] == ["success"] and
+            ([.jobs[] | select(.name | startswith("Native installation and upgrade validation /")) | .conclusion]
+              | length == 4 and all(. == "success"))'
+          echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+          printf 'Native acceptance for commit `%s`, run `%s`\n\n%s\n' \
+            "$commit" "$CANDIDATE_RUN_ID" "$NATIVE_VERIFICATION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Use the packages validated in this run
+        if: ${{ !inputs.publish }}
+        env:
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: echo "RELEASE_COMMIT=$COMMIT" >> "$GITHUB_ENV"
+      - name: Require green repository CI for the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit="$RELEASE_COMMIT"
+          successful_ci="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&status=success&per_page=1" --jq .total_count)"
+          if [[ ! "$successful_ci" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Repository CI must pass for candidate commit $commit before publishing." >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@v7
+        with:
+          name: openplayer-release-files
+          path: release-files
+          github-token: ${{ github.token }}
+          run-id: ${{ (inputs.publish && inputs.candidate_run_id) || github.run_id }}
+      - name: Publish the verified release and mark the highest stable version as Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          jq -e --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_COMMIT" \
+            '.tag == $tag and .commit == $sha' \
+            release-files/release-assets.json
+          draft="$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish)"
+          jq -e --arg sha "$RELEASE_COMMIT" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+
+          tag_refs="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" \
+            "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}")"
+          if [[ -n "$tag_refs" ]]; then
+            tag_commit="$(awk 'END { print $1 }' <<< "$tag_refs")"
+            test "$tag_commit" == "$RELEASE_COMMIT"
+          fi
+          gh release download "$RELEASE_TAG" --dir uploaded
+          diff --brief --recursive release-files uploaded
+
+          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$current" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          expected_latest="$(printf '%s\n' "$current" "$RELEASE_TAG" | sort -V | tail -1)"
+          if [[ "$expected_latest" == "$RELEASE_TAG" ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          else
+            # Maintenance releases for older versions keep their direct links.
+            gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          fi
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease' | grep -qx false
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$expected_latest"
