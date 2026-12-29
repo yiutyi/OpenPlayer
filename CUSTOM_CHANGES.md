@@ -118,3 +118,40 @@
 | crates/openplayer-storage/src/playback_store/helpers/network.rs | 2 | 存储 |
 | crates/openplayer-storage/src/playback_store/helpers/settings.rs | +9 | 存储 |
 | crates/openplayer-storage/src/playback_store/tests.rs | +6 | 测试 |
+
+
+## 五、升级至 v3.10.5（2026-12-29）
+
+### 1. 分支与提交
+- `a869515` OpenPlayer 3.10.5 官方源码（tag `up3105`，分支 `up3105`）
+- `5c8d467` Custom modifications on 3.2.2（cherry-pick 自 `c61534b`，手工解决冲突）
+- `f0a84ee` Retry transient plugin market requests and document the fix（cherry-pick 自 `6b0fcfd`）
+- `7c0da07` Adapt custom port to 3.10.5 unified toolbar order and settings
+- 当前分支 `upgrade-3.10.5` 即 **3.10.5 + 全部自定义改动**
+
+### 2. 与 3.8.1 移植的主要差异
+- **播放栏顺序统一**：3.9.0 起上游把播放栏/右键菜单改为统一的 `Order`（`settings/layout_editor.rs`），按 `ControlPosition` 分组编辑，原生按钮与插件按钮共用同一套排序偏好 `TOOLBAR_ORDER`。自定义版放弃独立的 `NATIVE_PLAYBACK_CONTROLS_ORDER` 编辑器，改为：
+  - 首次启动时把旧 `nativePlaybackControlsOrder` 迁移到 `TOOLBAR_ORDER`；
+  - `controller.native_playback_control_order()` 从 `ui.toolbar_order` 派生；
+  - `moveNativePlaybackControl` 动作改为调用 `Order::moved` 更新 `TOOLBAR_ORDER`，保持兼容；
+  - 4 个自定义按钮（`Shuffle/AutoplayNext/Theme/Tv`）随 `NativePlaybackControl::ALL` 自动出现在 3.10.5 新版布局编辑器与预览中。
+- **设置页**：3.10.5 设置页已模块化为 `settings/entries.rs` 等，采用上游完整实现；仅在 `settings/entries.rs` 补入 `recursiveFolders`、`allowMultipleInstances` 两个播放开关，并在 9 个语言包补齐对应标题与说明键。
+- **工具栏布局**：采用上游 `PlaybackToolbarLayout::new` 与 `Order` 驱动的溢出逻辑（含 `inline_on_compact`），保留 4 个自定义按钮、自定义 `priority` 不再需要；`toolbar.rs` 测试沿用上游断言并扩展自定义按钮用例，共 10 项全部通过。
+- **语言包 / 图标**：以 3.10.5 官方语言包为基础补齐 16 个自定义控件/菜单键与 4 个设置键；`native-icon-paths.json` 保留自定义 `palette` 图标。
+- **冲突自动合并核对**：`controller.rs`（历史回退、目录展开、随机/连播、tv 列表、单实例与多开开关）、`mod.rs`（命名互斥量与 `pending-open.txt`）、`player_view.rs`（封面叠加层、置顶按钮、音频波形固定高度）、`menu.rs`（`ITEMS` 表加入 5 个自定义菜单项）、`theme/catalog.rs` 与 `theme/palettes.rs`（30 套配色）、`crates/openplayer-storage`（`rtp/udp` 与偏好）、`build.rs`（跨平台 windres）均完整保留。
+- 修复 cherry-pick 在 `mod.rs` 中重新引入的 `take_pending_open_paths()` 缺少右花括号问题。
+
+### 3. 环境、构建与产物
+- Rust 1.101.0 `x86_64-pc-windows-gnu`（USTC 镜像，含 clippy/rustfmt）；其余工具链同第三节（w64devkit 2.12.1、fxc.exe、libmpv v0.42.0，Windows 版播放库与 3.10.5 要求一致未变）
+- 构建命令同第三节，`rust-toolchain.toml` 已由上游升为 1.101.0
+- 产物：`target/release/openplayer-desktop.exe`，101,711,529 字节，SHA-256 `62f9bf747681b8557e2553455af047f0f9280e0d2bce76c6cc30443f3d4b2851`，版本 3.10.5，0 warnings
+- 已部署到 `app\openPlayer\openplayer-desktop.exe` 与 `dist\openplayer-desktop.exe`；`libmpv-2.dll` 与 `offline-plugins` 保持不变；3.8.1 自定义版备份于 `app\_backup\2026-12-29\openplayer-desktop-3.8.1-custom.exe`（SHA-256 `d8a4fd40…b077fe`）
+
+### 4. 验证
+- 单元测试：`toolbar::tests`、`theme::catalog::tests`、`settings::layout_editor::tests` 共 10 项通过；`openplayer-plugin-runtime` 的 `market` 测试通过。
+- 实机验证（截图核对）：
+  - 3.10.5 新版设置窗口与「播放栏布局」预览/自定义编辑器正常显示 4 个自定义按钮；
+  - 「播放」页显示「包含子目录」（已启用）和「允许多开」开关；
+  - 「插件中心」显示 17 个插件全部已安装/已启用、可更新 0；
+  - 音乐封面叠加层（`music` 图标 + 曲名 + `PCM_S16LE · 当前/总时长`）、标题栏 Pin 按钮、自定义播放栏按钮均正常；
+  - 单实例：第二次启动 301ms 内退出并转发文件，主实例继续运行。
