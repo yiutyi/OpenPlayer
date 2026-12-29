@@ -137,7 +137,7 @@
   - 4 个自定义按钮（`Shuffle/AutoplayNext/Theme/Tv`）随 `NativePlaybackControl::ALL` 自动出现在 3.10.5 新版布局编辑器与预览中。
 - **设置页**：3.10.5 设置页已模块化为 `settings/entries.rs` 等，采用上游完整实现；仅在 `settings/entries.rs` 补入 `recursiveFolders`、`allowMultipleInstances` 两个播放开关，并在 9 个语言包补齐对应标题与说明键。
 - **工具栏布局**：采用上游 `PlaybackToolbarLayout::new` 与 `Order` 驱动的溢出逻辑（含 `inline_on_compact`），保留 4 个自定义按钮、自定义 `priority` 不再需要；`toolbar.rs` 测试沿用上游断言并扩展自定义按钮用例，共 10 项全部通过。
-- **语言包 / 图标**：以 3.10.5 官方语言包为基础补齐 16 个自定义控件/菜单键与 4 个设置键；`native-icon-paths.json` 保留自定义 `palette` 图标。
+- **语言包 / 图标**：以 3.10.5 官方语言包为基础补齐 16 个自定义控件/菜单键与 4 个设置键；`native-icon-paths.json` 补齐自定义 `palette`、`shuffle`、`autoplayNext`、`tv` 四个图标路径（提交 `7ce2ede`，此前仅补了 `palette`，导致随机/自动连播/电视按钮无图标）。
 - **冲突自动合并核对**：`controller.rs`（历史回退、目录展开、随机/连播、tv 列表、单实例与多开开关）、`mod.rs`（命名互斥量与 `pending-open.txt`）、`player_view.rs`（封面叠加层、置顶按钮、音频波形固定高度）、`menu.rs`（`ITEMS` 表加入 5 个自定义菜单项）、`theme/catalog.rs` 与 `theme/palettes.rs`（30 套配色）、`crates/openplayer-storage`（`rtp/udp` 与偏好）、`build.rs`（跨平台 windres）均完整保留。
 - 修复 cherry-pick 在 `mod.rs` 中重新引入的 `take_pending_open_paths()` 缺少右花括号问题。
 
@@ -155,3 +155,7 @@
   - 「插件中心」显示 17 个插件全部已安装/已启用、可更新 0；
   - 音乐封面叠加层（`music` 图标 + 曲名 + `PCM_S16LE · 当前/总时长`）、标题栏 Pin 按钮、自定义播放栏按钮均正常；
   - 单实例：第二次启动 301ms 内退出并转发文件，主实例继续运行。
+
+### 5. 2026-12-29 图标修复
+- 发现播放栏「随机播放」「自动连播」「电视列表」按钮图标空白：合并 3.10.5 时 `theme/native-icon-paths.json` 只补回了 `palette`，遗漏 `shuffle`、`autoplayNext`、`tv` 三个自定义字形。
+- 从 3.8.1 自定义版恢复三个字形路径并重新编译、部署；产物 101,711,529 字节，SHA-256 `66a69dc0780728309ebed378df775cca56c25ab6e6c3f1077ddd3908462597dd`；截图验证播放栏图标正常显示。
