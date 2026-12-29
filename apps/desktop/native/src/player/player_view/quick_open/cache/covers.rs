@@ -100,10 +100,14 @@ fn encode(pixels: &[u8], info: Option<CoverInfo>) -> io::Result<Vec<u8>> {
     if pixels.len() != BYTES {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let mut rgb = Vec::with_capacity(WIDTH * HEIGHT * 3);
-    for pixel in pixels.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
-    }
+    // Collect whole pixels so the exact output length is known up front.
+    let rgb = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[b, g, r, _]| [r, g, b])
+        .collect::<Vec<_>>()
+        .into_flattened();
     let mut data = match info {
         Some(info) => [HEADER, &info.encode()].concat(),
         None => LEGACY_HEADER.to_vec(),
@@ -121,10 +125,13 @@ fn decode(data: &[u8]) -> Option<Vec<u8>> {
     }
     let mut rgb = vec![0; WIDTH * HEIGHT * 3];
     decoder.read_image(&mut rgb).ok()?;
-    let mut bgra = Vec::with_capacity(BYTES);
-    for pixel in rgb.as_chunks::<3>().0 {
-        bgra.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
-    }
+    let bgra = rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[r, g, b]| [b, g, r, 255])
+        .collect::<Vec<_>>()
+        .into_flattened();
     Some(bgra)
 }
 
@@ -137,22 +144,22 @@ struct Usage {
 // Reconcile on the first write, periodically for other player instances and
 // when near capacity. Leave headroom after eviction to avoid scanning per write.
 fn trim(root: &Path, budget: u64) -> u64 {
+    if !super::managed::directory(root).unwrap_or(false) {
+        return 0;
+    }
     let mut total = 0u64;
     let mut files = Vec::new();
     let mut collect = |dir: &Path, legacy: bool| {
+        if !legacy && !super::managed::directory(dir).unwrap_or(false) {
+            return;
+        }
         let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let owned = if legacy {
-                name.strip_prefix("cover-")
-                    .is_some_and(|n| n.parse::<u8>().is_ok_and(|v| v.to_string() == n))
-            } else {
-                name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
-            };
-            if owned
+            if super::managed::cover(name, legacy)
                 && let Ok(meta) = entry.metadata()
                 && meta.is_file()
             {
@@ -167,8 +174,10 @@ fn trim(root: &Path, budget: u64) -> u64 {
     };
     collect(root, true);
     let covers = root.join("covers");
-    for shard in 0..COVER_SHARDS {
-        collect(&covers.join(shard.to_string()), false);
+    if super::managed::directory(&covers).unwrap_or(false) {
+        for shard in 0..COVER_SHARDS {
+            collect(&covers.join(shard.to_string()), false);
+        }
     }
     if total > budget {
         files.sort_unstable_by_key(|f| f.0);

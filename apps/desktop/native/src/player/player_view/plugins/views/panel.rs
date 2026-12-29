@@ -261,7 +261,7 @@ impl PlayerView {
                 return None;
             }
             return Some(
-                caption_strip(palette, 52.).child(
+                caption_strip(palette, 52., window).child(
                     tooltip(
                         caption("arrowLeft", palette),
                         self.ui.label("plugins.expandGuest"),
@@ -603,6 +603,8 @@ impl PlayerView {
                     body = body.child(
                         controls::Controls {
                             target: controls::Target::Guest,
+                            style: None,
+                            ui: &self.ui,
                             form: &view.controls,
                             devices: &devices,
                             palette,

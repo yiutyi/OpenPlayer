@@ -189,10 +189,21 @@ pub(super) struct Palette {
     pub shadow: f32,
     pub track: f32,
     pub knob: f32,
-    pub plugin_panel: Rgba,
+    pub playback_panel: Rgba,
 }
 
 impl Palette {
+    /// Keep the raised menu distinct from both the settings surface and video.
+    pub(super) fn popup_surface(self) -> Rgba {
+        let raised = |surface: f32, fg: f32| surface * 0.92 + fg * 0.08;
+        Rgba {
+            r: raised(self.menu.r, self.text.r),
+            g: raised(self.menu.g, self.text.g),
+            b: raised(self.menu.b, self.text.b),
+            a: 1.,
+        }
+    }
+
     pub(super) fn elevation(self) -> Vec<gpui::BoxShadow> {
         if self.shadow == 0. {
             return Vec::new();
@@ -282,7 +293,7 @@ impl Palette {
             shadow: metric("shadow", 9.),
             track: metric("trackHeight", 4.),
             knob: metric("thumbSize", 10.),
-            plugin_panel: Rgba {
+            playback_panel: Rgba {
                 a: metric("panelOpacity", transport.a),
                 ..transport
             },

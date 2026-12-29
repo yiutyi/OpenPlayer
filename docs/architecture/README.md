@@ -2,20 +2,24 @@
 
 [OpenPlayer roadmap](roadmap.md) · [中文路线图](roadmap.zh-CN.md) · [Regression checks](regression-checks.md)
 
-The desktop binary uses a GPUI Fast player window with separate native settings and theme designer windows. The plugin controls use GPUI Kit 1.0's `gpui-base` with the `gpui-fast` feature for switches and progress. Playback controls, settings, the playlist, the file browser and its previews use the same Rust views on each platform. libmpv starts on first playback. Stopping releases the main playback core, and closing the browser releases the preview decoder. [Player sources](../../apps/desktop/native/src/player/)
+The desktop binary uses a GPUI Fast player window with separate native settings and theme designer windows. The host and plugins use GPUI Kit 1.0's `gpui-base` with the `gpui-fast` feature for switches, menus and progress. Playback controls, settings, the playlist, the file browser and its previews use the same Rust views on each platform. libmpv starts on first playback. Stopping releases the main playback core, and closing the browser releases the preview decoder. [Player sources](../../apps/desktop/native/src/player/)
+
+The [Settings window](../../apps/desktop/native/src/player/player_view/settings_window.rs) is created on demand and holds a weak reference to the player. The player retains ownership of commands, plugin permission checks and preferences. [Setting entries](../../apps/desktop/native/src/player/settings/entries.rs) supply the regular pages, search and the Modified filter. Their search indexes are built on the first query and discarded on invalidation or close. Only the last page and normal window size are persisted as window state. Restoration rechecks live values, with a six-second undo that does not overwrite a subsequent edit. Browser cache cleanup runs on a background executor and only targets recognized disposable files.
 
 The [theme SDK](../plugins/native-sdk.md#static-themes-and-icon-packs-37) describes passive packages. The plugin runtime validates archives and images before installation. The host resolves user overrides, the selected light or dark design and any separate icon pack. Previews are transient. The [window layout policy](../../apps/desktop/native/src/player/window_layout/placement.rs) records manual changes to an empty window when enabled. Playback sizing and per-instance MCP moves do not update that preference.
 
 | Platform | Video presentation | Installed update |
 | --- | --- | --- |
 | Windows | D3D11 swap chain composed with the GPUI window | The verified NSIS installer closes the matching installation, updates silently and relaunches it on success. |
-| macOS | libmpv software render buffer uploaded into the GPUI scene | The updater stages and checks the bundle, swaps it into a writable location and restarts. Read-only locations fall back to Finder. |
+| macOS | A dedicated software render thread delivers the latest libmpv frame to GPUI | The updater stages and checks the bundle, swaps it into a writable location and restarts. Read-only locations fall back to Finder. |
 | Linux | The same frame upload in a GPUI X11 or Wayland window | The Debian package uses apt with PolicyKit. The AppImage is replaced atomically. The player restarts after installation. |
 
 The release checker filters the stable GitHub releases by installed major version, architecture and package type. The download is verified against the matching SHA-256 before installation. The Linux and macOS packages ship the unified native interface starting with 2.0.1. [Updater](../../crates/openplayer-updater/src/lib.rs) · [2.0.1 release notes](../releases/v2.0.1.md)
 
 ## Changing playback code
 
+- On macOS and Linux the [render worker](../../apps/desktop/native/src/player/video_unix/worker.rs) owns the main software context. It coalesces window resizes and frame notifications and acknowledges frames without waiting for a GPUI paint. GPUI owns image lifetimes and consumes only frames that match the current viewport.
+- Software contexts disable mpv output rotation before loading because some libmpv versions crop an unrotated buffer using rotated dimensions. Software playback and plugin views use a named video filter before subtitle compositing. The [frame reader](../../apps/desktop/native/src/player/frame_read.rs) reads orientation during preload and rotates scaled pixels, preserving the preview selection filter and paused first frame. Windows D3D11 output keeps native rotation.
 - [openplayer-media](../../crates/openplayer-media/src/lib.rs) defines media entries, tracks and clock samples. [openplayer-core](../../crates/openplayer-core/src/lib.rs) owns playback commands, queue navigation, clock decisions, pending seeks, end-of-file transitions and session privacy. Test both with `cargo test --locked -p openplayer-core -p openplayer-media` without GPUI or libmpv.
 - [openplayer-backend-mpv](../../crates/openplayer-backend-mpv/src/lib.rs) configures the main mpv instance, translates file options, batches notifications and samples playback properties. It owns [native link discovery](../../crates/openplayer-backend-mpv/build.rs). The desktop still uses mpv directly for playback controls, subtitle selection, capture and previews.
 - [PlayerView](../../apps/desktop/native/src/player/player_view.rs) requests the main instance on demand and attaches the renderer before passing the handle to the [controller](../../apps/desktop/native/src/player/controller.rs). Resume a replacement after it loads, as keep-open can still pause the outgoing file. On stop, cancel render notifications and detach the renderer before releasing the playback core. The [render context](../../crates/openplayer-renderer/src/lib.rs) unregisters its callback before freeing the context.
@@ -39,7 +43,7 @@ The [catalog crate](../../crates/openplayer-catalog/src/lib.rs) indexes source c
 
 ## Build
 
-Use Rust 1.100.0 from the repository toolchain file. Commands run from the repository root.
+Use Rust 1.101.0 from the repository toolchain file. Commands run from the repository root.
 
 | Platform | Prerequisites | Build an installer |
 | --- | --- | --- |

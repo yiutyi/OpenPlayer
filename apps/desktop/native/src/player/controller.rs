@@ -4,6 +4,7 @@ mod preferences;
 #[cfg(test)]
 mod tests;
 mod ui;
+pub(super) use ui::LayoutSnapshot;
 pub(super) use ui::valid_accent;
 
 use std::{
@@ -98,6 +99,8 @@ fn named_item(media: &Media) -> NamedItem {
 
 pub(super) struct Controller {
     mpv: Option<Arc<Mpv>>,
+    #[cfg(unix)]
+    rotation: backend::SoftwareRotation,
     pending_resume: Option<f64>,
     first_frame_deadline: Option<Instant>,
     ui: UiState,
@@ -153,6 +156,8 @@ impl Controller {
         let preferences = Preferences::new(directory.join("openplayer-settings.redb"));
         let mut controller = Self {
             mpv: None,
+            #[cfg(unix)]
+            rotation: Default::default(),
             pending_resume: None,
             first_frame_deadline: None,
             ui: UiState::default(),
@@ -253,6 +258,10 @@ impl Controller {
         }
         self.apply_video_layout(&mpv)?;
         self.load_file(&mpv, media, resume)?;
+        #[cfg(unix)]
+        {
+            self.rotation = Default::default();
+        }
         self.mpv = Some(mpv);
         self.pending_resume = None;
         Ok(())
@@ -290,6 +299,19 @@ impl Controller {
 
     pub(super) fn take_finished_episode(&mut self) -> bool {
         std::mem::take(&mut self.finished_episode)
+    }
+
+    /// A single visible item's path for local UI inspection. Never forward a
+    /// network address or the media library's authenticated relay to a probe.
+    pub(super) fn playlist_path(&self, history: bool, index: usize) -> Option<&Path> {
+        if history {
+            return self.history.get(index).map(|entry| Path::new(&entry.path));
+        }
+        self.queue
+            .entries()
+            .get(index)
+            .filter(|media| !media.network)
+            .map(|media| Path::new(&media.source))
     }
 
     pub(super) fn queue_paths(&self) -> Vec<String> {
@@ -532,6 +554,10 @@ impl Controller {
         self.schedule_settings();
     }
 
+    pub(super) fn settings_revision(&self) -> u64 {
+        self.preferences.revision()
+    }
+
     pub(super) fn plugin_directory(&self) -> PathBuf {
         self.store_path.with_file_name("plugins")
     }
@@ -700,6 +726,9 @@ impl Controller {
         if self.ui.incognito || self.session.is_private() {
             return None;
         }
+        self.browser_cache_location()
+    }
+    pub(super) fn browser_cache_location(&self) -> Option<PathBuf> {
         let profile = self.store_path.parent()?.parent()?.file_name()?;
         Some(dirs::cache_dir()?.join(profile).join("browser-v1"))
     }
@@ -941,6 +970,8 @@ impl Controller {
                     tracks_changed = true;
                 }
                 if tracks_changed {
+                    #[cfg(unix)]
+                    self.rotation.sync(mpv)?;
                     self.refresh_tracks(mpv);
                     if self.ui.audio_only {
                         self.release_first_frame()?;

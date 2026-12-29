@@ -111,7 +111,7 @@ Install the resulting `example.ui.gallery.opplugin` in a development profile. Op
 
 ### Panel background opacity in 3.1
 
-In-player plugin panels inherit **Settings → Appearance → Background opacity for playback controls and plugin panels** (70% by default). All official plugins must omit the top-level manifest field `panelOpacity` so users can adjust them together.
+In-player plugin panels share **Settings → Appearance → Playback and plugin panel opacity** with the playlist, history and playback menus. Without a user or theme override, these panels follow the playback bar opacity (70% by default). All official plugins must omit the top-level manifest field `panelOpacity` so users can adjust them together.
 
 Third-party plugins should inherit the setting unless a panel needs a fixed background for readability. For a fixed 75% background, add `"panelOpacity": 0.75` at the manifest root and set `minimumHostVersion` to `"3.1.0"` or later. The [manifest validator](../../crates/openplayer-plugin-sdk/src/manifest.rs) accepts numbers from `0` (transparent) through `1` (opaque), inclusive. The override requires no additional permission.
 
@@ -530,6 +530,61 @@ This API 2 extension requires a host that understands the optional `settings` ar
 | `presentation` | A service with `subtitleWrite` can expose one toggle for alternate cue text. See [service protocol](services.md). |
 
 Widgets include `toggle`, `decimal`, `font` (searchable native family grid with independent scrolling and typed names), `color` (optional array of up to eight hex `presets`), and `choices` (up to 32 `items` with a string `value` and localized `label`). A decimal step controls the buttons. Manual input accepts values within the declared limits. The host resolves bindings and permissions again when committing a change. Store secrets only through a dedicated credential flow. Preferences are ordinary, unencrypted settings.
+
+### Settings presentation in SDK 3.9
+
+Use [`settingsUi`](../../crates/openplayer-plugin-sdk/src/settings_ui.rs) to group preferences on a player settings page or add hints to declared fields. This optional manifest object requires API 3 and a stable 3.x package minimum of at least `3.9.0`. It grants no permissions. The host still checks the binding, stored value, `when` condition and required permissions. Static themes cannot declare it.
+
+This manifest fragment adds a profile to **Settings → Playback**. Merge it into a service or Wasm view that already declares `storage` and its matching action. After enabling the plugin, choose a profile there and read `settings.profile` from the service options or view fields.
+
+```json
+{
+  "apiVersion": 3,
+  "minimumHostVersion": "3.9.0",
+  "ai": { "supported": false },
+  "settings": [{
+    "id": "profile",
+    "label": { "en": "Profile", "zhCn": "预设" },
+    "default": "film",
+    "widget": {
+      "kind": "choices",
+      "items": [
+        { "value": "film", "label": { "en": "Cinema", "zhCn": "影院" } },
+        { "value": "live", "label": { "en": "Live", "zhCn": "直播" } }
+      ]
+    }
+  }],
+  "settingsUi": {
+    "section": "playback",
+    "fields": [{
+      "id": "profile",
+      "help": { "en": "Choose the default profile.", "zhCn": "选择默认预设。" },
+      "density": "compact",
+      "variant": "accent",
+      "radius": 8,
+      "choices": [{
+        "value": "film",
+        "description": { "en": "For movies and series", "zhCn": "适合电影和剧集" },
+        "icon": "frames"
+      }]
+    }]
+  }
+}
+```
+
+Supply a `section`, a nonempty `fields` list, or both. A section requires at least one `preference` setting. Choose `playback`, `appearance`, `subtitles` or `picture`. Omit the section to retain the existing placement. Subtitle style, caption suggestions and presentation toggles keep their original bindings and controls.
+
+| Field | Accepted values |
+| --- | --- |
+| `id` | An existing `settings` or `videoSettings` ID, at most once. The declaration determines order and value. Dynamic view controls keep the host style. |
+| `help` | [Localized text](#localized-manifest-text) up to 256 UTF-8 bytes per translation. |
+| `density`, `variant` | Density accepts `standard` or `compact`. Variant accepts `standard`, `subtle` or `accent`. Both default to `standard`. The host chooses colors from the active theme. |
+| `radius` | An integer from 0 through 20 logical pixels. Omit to follow the theme. |
+| `choices` | One annotation per declared choice value, up to 32. Include a localized `description` up to 128 UTF-8 bytes per translation, an `icon`, or both. Icon names are `plugin`, `frames`, `sparkles`, `subtitles`, `typography`, `camera` and `stream`. External assets and custom drawing are unsupported. |
+
+Use the exact `items[].value` string as the key for a `choices` widget. For a Windows x64 [video provider](video-providers.md), `select` and `segmentedControl` use the zero-based option index as a decimal string such as `"0"` or `"1"`. Keep these indices stable across languages. Other widget types reject choice annotations.
+
+API 2 and earlier API 3 manifests retain their wire format when this key is omitted. For Rust struct literals, use `settings_ui: None` or `..Default::default()`. Hosts before 3.9 reject the unknown key. Include the correct minimum version in [marketplace submissions](marketplace.md). For legacy GitHub catalogs, publish 3.9-only packages through a separate compatible source. A client reading a shared snapshot parses every manifest before filtering by host version, so one unknown key can invalidate the entire snapshot.
 
 ## Subtitle style commands
 

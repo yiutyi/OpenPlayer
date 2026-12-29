@@ -57,6 +57,8 @@ pub(super) struct VideoRenderer {
     cadence: Option<openplayer_renderer::Cadence>,
     benchmark_frames: bool,
     pub(super) submitted_video: bool,
+    #[cfg(test)]
+    pub(super) probe_resizes: usize,
 }
 
 struct VideoSurface {
@@ -64,6 +66,8 @@ struct VideoSurface {
     above: Option<WindowCompositionSurface>,
     swap_chain: IDXGISwapChain1,
     visible_chain: Rc<RefCell<IDXGISwapChain1>>,
+    // Enhancement uses the same portal but has its own swap-chain dimensions.
+    buffer_size: gpui::Size<DevicePixels>,
     bounds: Bounds<DevicePixels>,
 }
 
@@ -145,6 +149,7 @@ impl VideoSurface {
             portal,
             swap_chain,
             visible_chain,
+            buffer_size: bounds.size,
             bounds,
             above: None,
         })
@@ -155,7 +160,7 @@ impl VideoSurface {
         immediate: &ID3D11DeviceContext,
         bounds: Bounds<DevicePixels>,
     ) -> Result<bool> {
-        let resized = bounds.size != self.bounds.size;
+        let resized = bounds.size != self.buffer_size;
         if resized {
             // Drop any immediate-context references left by the last mpv draw.
             unsafe {
@@ -169,12 +174,18 @@ impl VideoSurface {
                     DXGI_SWAP_CHAIN_FLAG(0),
                 )?;
             }
+            self.buffer_size = bounds.size;
         }
-        // The enhanced chain shares this portal and may have moved it.
-        // GPUI skips identical bounds. Dragging never reallocates buffers.
-        self.portal.platform_surface()?.set_bounds(bounds)?;
-        self.bounds = bounds;
+        self.position(bounds)?;
         Ok(resized)
+    }
+
+    fn position(&mut self, bounds: Bounds<DevicePixels>) -> Result<()> {
+        if self.bounds != bounds {
+            self.portal.platform_surface()?.set_bounds(bounds)?;
+            self.bounds = bounds;
+        }
+        Ok(())
     }
 
     fn remove(self, window: &Window) -> Result<()> {
@@ -297,6 +308,8 @@ impl PreparedVideo {
                 cadence: openplayer_renderer::Cadence::from_environment(),
                 benchmark_frames: openplayer_renderer::Cadence::benchmark_enabled(),
                 submitted_video: false,
+                #[cfg(test)]
+                probe_resizes: 0,
             },
             updates,
         ))
@@ -388,6 +401,10 @@ impl VideoRenderer {
             return Ok(());
         }
         let resized = surface.resize(&self.immediate, bounds)?;
+        #[cfg(test)]
+        if resized {
+            self.probe_resizes += 1;
+        }
         let updated = self.render.updated();
         if std::mem::take(&mut self.redraw) || resized || updated {
             let texture = unsafe { surface.swap_chain.GetBuffer::<ID3D11Texture2D>(0)? };
