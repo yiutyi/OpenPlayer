@@ -5,6 +5,7 @@
 pub(crate) struct BuiltInTheme {
     pub(crate) id: &'static str,
     pub(crate) name: &'static str,
+    #[allow(dead_code)]
     pub(crate) accent: &'static str,
     pub(crate) tokens: &'static [(&'static str, &'static str)],
 }

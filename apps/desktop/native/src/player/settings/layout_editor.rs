@@ -811,6 +811,10 @@ mod tests {
                 "toggleSpeed",
                 "toggleDecode",
                 "toggleTracks",
+                "toggleShuffle",
+                "toggleAutoplayNext",
+                "cycleTheme",
+                "openTvList",
             ],
         );
         let timeline = section(Group::Bar(ControlPosition::Timeline), &["previous", "next"]);

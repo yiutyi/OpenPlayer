@@ -270,6 +270,7 @@ pub(super) fn take_pending_open_paths() -> Vec<String> {
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect()
+}
 
 // A single stream uses the same validation and private-history rules as
 // the Open URL dialog. Never treat it as a filesystem path or local media.

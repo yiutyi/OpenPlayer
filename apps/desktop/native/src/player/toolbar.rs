@@ -290,11 +290,6 @@ impl NativePlaybackControl {
             _ => 1,
         }
     }
-
-    /// Whether the control participates in the playback bar order editor.
-    pub(super) fn reorderable(self) -> bool {
-        self.reorder_group() < 2
-    }
 }
 
 pub(super) struct PlaybackToolbarLayout {
@@ -367,16 +362,10 @@ impl PlaybackToolbarLayout {
         &self,
         position: ControlPosition,
     ) -> impl Iterator<Item = NativePlaybackControl> + '_ {
-        self.strip.iter().copied().filter(move |control| match position {
-            ControlPosition::BeforePlay => {
-                control.position() == ControlPosition::BeforePlay
-            }
-            ControlPosition::AfterPlay => !matches!(
-                control.position(),
-                ControlPosition::BeforePlay | ControlPosition::Timeline
-            ),
-            ControlPosition::Tail | ControlPosition::Timeline => false,
-        })
+        self.strip
+            .iter()
+            .copied()
+            .filter(move |control| control.position() == position)
     }
 }
 
@@ -433,7 +422,15 @@ mod tests {
         let layout = PlaybackToolbarLayout::new(px(520.), &BTreeSet::new(), 3, &Order::default());
         assert!(layout.has_overflow);
         assert_eq!(layout.inline_plugin_count, 0);
-        let hidden = [NativePlaybackControl::Stop, NativePlaybackControl::Loop].into();
+        let hidden = [
+            NativePlaybackControl::Stop,
+            NativePlaybackControl::Loop,
+            NativePlaybackControl::Shuffle,
+            NativePlaybackControl::AutoplayNext,
+            NativePlaybackControl::Theme,
+            NativePlaybackControl::Tv,
+        ]
+        .into();
         let layout = PlaybackToolbarLayout::new(px(520.), &hidden, 3, &Order::default());
         assert_eq!(layout.inline_plugin_count, 3);
         assert!(!layout.has_overflow);

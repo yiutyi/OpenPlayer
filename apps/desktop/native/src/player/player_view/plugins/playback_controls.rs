@@ -422,12 +422,6 @@ impl PlayerView {
         self.plugins.busy
     }
 
-    pub(in crate::player) fn native_playback_control_order(
-        &self,
-    ) -> Vec<NativePlaybackControl> {
-        self.controller.native_playback_control_order()
-    }
-
     pub(in crate::player) fn plugin_toolbar_choices(&self) -> Vec<PluginButton> {
         let Some(registry) = self.plugins.registry.as_ref() else {
             return Vec::new();
