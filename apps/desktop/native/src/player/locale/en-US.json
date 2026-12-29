@@ -707,7 +707,13 @@
     "closeWindow": "Close Window",
     "openNetworkStream": "Open Network Stream",
     "mediaProperties": "Media properties",
-    "fitWindowToVideo": "Fit Window to Video"
+    "fitWindowToVideo": "Fit Window to Video",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "Settings",
@@ -867,7 +873,11 @@
       "alwaysShow": "Always show",
       "seconds": "s",
       "quietKeyboard": "Keep controls hidden when using arrow keys",
-      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls"
+      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Explorer Preview",
@@ -1144,7 +1154,17 @@
     "maximizeWindow": "Maximize window",
     "restore": "Restore window",
     "close": "Close window",
-    "morePlaybackControls": "More playback controls"
+    "morePlaybackControls": "More playback controls",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Single line only. Paste canceled.",

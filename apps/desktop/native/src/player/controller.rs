@@ -88,6 +88,14 @@ use super::{
     ui_state::{HistoryEntry, NamedItem, UiState},
 };
 
+pub(super) fn allow_multiple_instances_enabled() -> bool {
+    preferences::allow_multiple_instances_enabled()
+}
+
+pub(super) fn pending_open_file() -> PathBuf {
+    preferences::pending_open_path()
+}
+
 const SETTINGS_DELAY: Duration = Duration::from_millis(350);
 const HISTORY_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -109,6 +117,9 @@ pub(super) struct Controller {
     media_generation: u64,
     finished_episode: bool,
     current: Option<Media>,
+    /// Media actually played before the current one (oldest first, newest last).
+    /// The Previous button walks this history while shuffle is enabled.
+    play_history: Vec<Media>,
     session: PlaybackSession,
     history: Arc<Vec<PlaybackHistoryEntry>>,
     history_writer: HistoryWriter,
@@ -166,6 +177,7 @@ impl Controller {
             media_generation: 0,
             finished_episode: false,
             current: None,
+            play_history: Vec::new(),
             session: PlaybackSession::default(),
             history: Arc::default(),
             history_writer: HistoryWriter::new(store_path.clone()),
@@ -414,11 +426,30 @@ impl Controller {
             }
             PlaybackCommand::Restart => self.restart()?,
             PlaybackCommand::Previous | PlaybackCommand::Next => {
-                let index = if command == PlaybackCommand::Next {
+                let forward = command == PlaybackCommand::Next;
+                if forward && self.ui.shuffle {
+                    if let Some(index) = self.shuffle_target() {
+                        self.open_index(index, true)?;
+                        return Ok(());
+                    }
+                }
+                if !forward && self.ui.shuffle && self.previous_from_history()? {
+                    return Ok(());
+                }
+                let index = if forward {
                     self.queue.next(self.repeat())
                 } else {
                     self.queue.previous(self.repeat())
                 };
+                // No playlist neighbour: walk the current file's directory instead.
+                let index = index.or_else(|| {
+                    self.expand_queue_to_directory();
+                    if forward {
+                        self.queue.next(self.repeat())
+                    } else {
+                        self.queue.previous(self.repeat())
+                    }
+                });
                 if let Some(index) = index {
                     self.open_index(index, true)?;
                 }
@@ -862,6 +893,9 @@ impl Controller {
         self.ui.speed = self.playback.playback_speed;
         self.ui.speed_label = format!("{}x", self.ui.speed);
         self.ui.loop_mode.clone_from(&self.playback.loop_mode);
+        self.ui.shuffle = self.playback.shuffle;
+        self.ui.autoplay_next = self.playback.autoplay_next;
+        self.ui.recursive_folders = self.playback.recursive_folders;
         self.ui.video_fill = self.playback.video_fill;
         self.ui.time_display_frames = self.playback.time_display_mode == "frames";
         self.ui.software_decode = self.playback.hwdec_mode == "software";
@@ -995,12 +1029,17 @@ impl Controller {
                     self.persist_history();
                 }
                 let repeat = self.repeat();
-                let next = if sample.eof {
-                    self.queue.next(repeat)
+                let autoplay_next =
+                    repeat == Repeat::Off && (self.ui.autoplay_next || self.ui.shuffle);
+                let next = if sample.eof && !self.session.ended() {
+                    self.eof_target(repeat).0
                 } else {
                     None
                 };
-                if let Some(action) = self.session.observe_end(sample.eof, repeat, next) {
+                if let Some(action) =
+                    self.session
+                        .observe_end_with(sample.eof, repeat, next, autoplay_next)
+                {
                     self.finished_episode = !self.control_blocked();
                     self.stop_capture_recording();
                     self.persist_history();
@@ -1048,6 +1087,7 @@ impl Controller {
                 .tracks
                 .iter()
                 .any(|track| track.kind == "video" && track.selected);
+        self.ui.music_cover = audio.is_some() && selected_albumart_present(mpv);
         self.ui.fps = backend::frame_rate(mpv);
         self.ui.subtitle_delay = mpv.get_property::<f64>("sub-delay").unwrap_or(0.);
     }
@@ -1112,6 +1152,7 @@ impl Controller {
         self.ui.position = 0.;
         self.ui.duration = 0.;
         self.ui.audio_only = false;
+        self.ui.music_cover = false;
         self.ui.audio_codec = None;
         self.ui.video_aspect_ratio = None;
         self.ui.subtitle_delay = 0.;
@@ -1168,6 +1209,7 @@ impl Controller {
             return Ok(());
         };
         // Keep the old queue and selection intact if the load is rejected.
+        self.remember_played(first.clone());
         self.load(first.clone(), resume)?;
         self.private_queue = self.ui.incognito;
         self.queue = PlaybackQueue::new(entries);
@@ -1177,12 +1219,86 @@ impl Controller {
     }
 
     fn open_index(&mut self, index: usize, resume: bool) -> Result<()> {
+        self.navigate_to_index(index, resume, true)
+    }
+
+    /// Open the queue entry at `index`. When `record_history` is true the
+    /// currently playing media is pushed onto the playback history first.
+    fn navigate_to_index(&mut self, index: usize, resume: bool, record_history: bool) -> Result<()> {
         if let Some(media) = self.queue.entries().get(index).cloned() {
+            if record_history {
+                self.remember_played(media.clone());
+            }
             self.load(media, resume)?;
             self.queue.select(index);
             self.refresh_queue();
         }
         Ok(())
+    }
+
+    /// Record the current media as the previously played item before opening
+    /// `next`. Consecutive duplicates are collapsed and the stack is bounded.
+    fn remember_played(&mut self, next: Media) {
+        let Some(current) = self.current.as_ref() else {
+            return;
+        };
+        if current.network == next.network && current.source == next.source {
+            return;
+        }
+        let duplicate = self.play_history.last().is_some_and(|last| {
+            last.network == current.network && last.source == current.source
+        });
+        if !duplicate {
+            self.play_history.push(current.clone());
+            if self.play_history.len() > 200 {
+                self.play_history.remove(0);
+            }
+        }
+    }
+
+    fn locate_history_target(&mut self, target: &Media) -> Option<usize> {
+        if target.network {
+            return self
+                .queue
+                .entries()
+                .iter()
+                .position(|entry| entry.network && entry.source == target.source);
+        }
+        let target_plain = plain_local_path(&target.source);
+        let target_path = Path::new(&target_plain);
+        if let Some(index) = self.queue.entries().iter().position(|entry| {
+            !entry.network
+                && media::same_local_path(Path::new(&plain_local_path(&entry.source)), target_path)
+        }) {
+            return Some(index);
+        }
+        // The history item is not in the open queue: rebuild its directory
+        // listing so the selection and neighbours are consistent again.
+        let listing = directory_listing_for(target, self.ui.recursive_folders)?;
+        let mut queue = PlaybackQueue::new(listing.entries);
+        queue.select(listing.position);
+        self.queue = queue;
+        self.private_queue |= self.ui.incognito;
+        self.refresh_queue_items();
+        Some(listing.position)
+    }
+
+    /// Step back to the media that was actually playing before the current
+    /// one. Returns Ok(true) when history supplied and opened a target.
+    fn previous_from_history(&mut self) -> Result<bool> {
+        while let Some(target) = self.play_history.pop() {
+            if self.current.as_ref().is_some_and(|current| {
+                current.network == target.network && current.source == target.source
+            }) {
+                continue;
+            }
+            let Some(index) = self.locate_history_target(&target) else {
+                continue;
+            };
+            self.navigate_to_index(index, true, false)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn repeat(&self) -> Repeat {
@@ -1200,8 +1316,74 @@ impl Controller {
 
     fn refresh_queue(&mut self) {
         self.ui.queue_index = self.queue.selected();
-        self.ui.queued_previous = self.queue.previous(self.repeat()).is_some();
-        self.ui.queued_next = self.queue.next(self.repeat()).is_some();
+        let mut previous = self.queue.previous(self.repeat()).is_some();
+        let mut next = self.queue.next(self.repeat()).is_some();
+        // A lone file can still move to its neighbours in the same directory.
+        if !(previous && next)
+            && let Some(listing) = self
+            .queue
+            .selected()
+            .and_then(|index| self.queue.entries().get(index))
+            .and_then(|media| directory_listing_for(media, self.ui.recursive_folders))
+        {
+            previous |= listing.position > 0;
+            next |= listing.position + 1 < listing.entries.len();
+            next |= self.ui.shuffle && listing.entries.len() > 1;
+        }
+        next |= self.ui.shuffle && self.queue.entries().len() > 1;
+        previous |= self.ui.shuffle && !self.play_history.is_empty();
+        self.ui.queued_previous = previous;
+        self.ui.queued_next = next;
+    }
+
+    /// Replace the queue with the media files beside the current local file so
+    /// navigation can continue through the containing directory without a
+    /// playlist. The current file stays selected.
+    fn expand_queue_to_directory(&mut self) -> bool {
+        let Some(media) = self.current.clone().or_else(|| {
+            self.queue
+                .selected()
+                .and_then(|index| self.queue.entries().get(index).cloned())
+        }) else {
+            return false;
+        };
+        let Some(listing) = directory_listing_for(&media, self.ui.recursive_folders) else {
+            return false;
+        };
+        let mut queue = PlaybackQueue::new(listing.entries);
+        queue.select(listing.position);
+        self.queue = queue;
+        self.private_queue |= self.ui.incognito;
+        self.refresh_queue_items();
+        true
+    }
+
+    /// Decide where to go when the active file ends: the next queue index (if
+    /// any) and whether playback should auto-advance while the loop mode is
+    /// off. Both shuffle (random mode) and autoplay-next (sequential mode) keep
+    /// playing after EOF; without a playlist neighbour they continue through
+    /// the current folder in random or natural order respectively.
+    fn eof_target(&mut self, repeat: Repeat) -> (Option<usize>, bool) {
+        let auto_advance = repeat == Repeat::Off && (self.ui.autoplay_next || self.ui.shuffle);
+        let mut next = self.queue.next(repeat);
+        if self.ui.shuffle && (auto_advance || repeat == Repeat::All) {
+            if let Some(index) = self.shuffle_target() {
+                next = Some(index);
+            }
+        } else if auto_advance && next.is_none() && self.expand_queue_to_directory() {
+            next = self.queue.next(repeat);
+        }
+        (next, auto_advance)
+    }
+
+    /// Random target for the shuffle button and shuffled auto-advance. Picks
+    /// from the open queue when it has alternatives, otherwise from the current
+    /// directory.
+    fn shuffle_target(&mut self) -> Option<usize> {
+        if self.queue.entries().len() < 2 && !self.expand_queue_to_directory() {
+            return None;
+        }
+        random_other_index(self.queue.entries().len(), self.queue.selected())
     }
 
     pub(super) fn open_catalog_item(
@@ -1219,6 +1401,7 @@ impl Controller {
             Media::local(source)
         };
         self.persist_history();
+        self.remember_played(media.clone());
         self.load_at(media.clone(), position)?;
         self.private_queue = self.ui.incognito;
         self.queue = PlaybackQueue::new(vec![media]);
@@ -1226,6 +1409,34 @@ impl Controller {
         self.refresh_queue_items();
         self.ui.playlist = false;
         self.ui.stream = None;
+        Ok(())
+    }
+
+    /// Replace the queue with the built-in IPTV channel list and open the
+    /// playlist panel so a channel can be picked with one click. Playback
+    /// continues uninterrupted until a channel is chosen.
+    fn open_tv_list(&mut self) -> Result<()> {
+        let entries: Vec<Media> = super::tv_channels::TV_CHANNELS
+            .iter()
+            .map(|(name, url)| Media::stream((*url).to_owned(), (*name).to_owned()))
+            .collect();
+        let current_source = self
+            .current
+            .as_ref()
+            .filter(|media| media.network)
+            .map(|media| media.source.clone());
+        self.queue = PlaybackQueue::new(entries);
+        if let Some(index) = current_source.and_then(|source| {
+            self.queue
+                .entries()
+                .iter()
+                .position(|media| media.network && media.source == source)
+        }) {
+            self.queue.select(index);
+        }
+        self.private_queue |= self.ui.incognito;
+        self.refresh_queue_items();
+        self.ui.playlist = true;
         Ok(())
     }
 
@@ -1409,7 +1620,10 @@ impl Controller {
             || update.hwdec_mode.is_some()
             || update.playback_speed.is_some()
             || update.video_fill.is_some()
-            || update.time_display_mode.is_some())
+            || update.time_display_mode.is_some()
+            || update.shuffle.is_some()
+            || update.autoplay_next.is_some()
+            || update.recursive_folders.is_some())
             && let Err(error) = self.store().and_then(|mut store| {
                 store
                     .update_settings(update.clone())
@@ -1423,11 +1637,163 @@ impl Controller {
     }
 }
 
+/// True when mpv is presenting an embedded album-art video track (cover).
+fn selected_albumart_present(mpv: &Mpv) -> bool {
+    let count = mpv
+        .get_property::<i64>("track-list/count")
+        .unwrap_or_default()
+        .clamp(0, 1000);
+    (0..count).any(|index| {
+        let key = format!("track-list/{index}");
+        mpv.get_property::<String>(&format!("{key}/type"))
+            .is_ok_and(|kind| kind == "video")
+            && mpv
+                .get_property::<bool>(&format!("{key}/albumart"))
+                .unwrap_or(false)
+            && mpv
+                .get_property::<bool>(&format!("{key}/selected"))
+                .unwrap_or(false)
+    })
+}
+
 fn local_media_directory(path: &str) -> Option<PathBuf> {
     std::path::absolute(path)
         .ok()?
         .parent()
         .map(Path::to_path_buf)
+}
+
+/// Strip a Windows verbatim prefix so the path can be listed and compared
+/// against `fs::read_dir` results.
+fn plain_local_path(path: &str) -> String {
+    #[cfg(windows)]
+    {
+        media::mpv_path(path.to_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_owned()
+    }
+}
+
+/// Supported media files beside a local file (including subdirectories),
+/// together with that file's own position.
+struct DirectoryListing {
+    entries: Vec<Media>,
+    position: usize,
+}
+
+/// Media files under `root`, walking subdirectories depth-first. Each folder's
+/// entries are ordered naturally by name so the sequence is stable on every
+/// run. Symlinks are skipped instead of followed to avoid cycles.
+fn collect_directory_media(root: &Path, recursive: bool) -> Vec<PathBuf> {
+    if !recursive {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return Vec::new();
+        };
+        let mut files: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                let path = entry.path();
+                (kind.is_file() && crate::media_paths::is_supported_media_path(&path))
+                    .then(|| (entry.file_name().to_string_lossy().into_owned(), path))
+            })
+            .collect();
+        files.sort_by_cached_key(|(name, _)| {
+            let folded = name.to_lowercase();
+            (crate::media_paths::natural_name_key(&folded), folded)
+        });
+        return files.into_iter().map(|(_, path)| path).collect();
+    }
+
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+        if depth > 32 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut items: Vec<(String, PathBuf, bool)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                let path = entry.path();
+                if kind.is_dir() {
+                    Some((entry.file_name().to_string_lossy().into_owned(), path, true))
+                } else if kind.is_file()
+                    && crate::media_paths::is_supported_media_path(&path)
+                {
+                    Some((entry.file_name().to_string_lossy().into_owned(), path, false))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        items.sort_by_cached_key(|(name, _, _)| {
+            let folded = name.to_lowercase();
+            (crate::media_paths::natural_name_key(&folded), folded)
+        });
+        for (_, path, is_dir) in items {
+            if is_dir {
+                walk(&path, out, depth + 1);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    walk(root, &mut files, 0);
+    files
+}
+
+fn directory_listing_for(media: &Media, recursive: bool) -> Option<DirectoryListing> {
+    if media.network {
+        return None;
+    }
+    let source = plain_local_path(&media.source);
+    let directory = local_media_directory(&source)?;
+    let paths = collect_directory_media(&directory, recursive);
+    if paths.len() < 2 {
+        return None;
+    }
+    let position = paths
+        .iter()
+        .position(|path| media::same_local_path(path, Path::new(&source)))?;
+    let entries = paths
+        .into_iter()
+        .map(|path| Media::local(plain_local_path(&path.to_string_lossy())))
+        .collect();
+    Some(DirectoryListing { entries, position })
+}
+
+/// Uniformly pick an index different from `current` among `len` entries.
+fn random_other_index(len: usize, current: Option<usize>) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::Relaxed);
+    if state == 0 {
+        state = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos() as u64)
+            ^ u64::from(std::process::id()).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            | 1;
+    }
+    // xorshift64*; only used to avoid repeating the current file.
+    state ^= state >> 12;
+    state ^= state << 25;
+    state ^= state >> 27;
+    STATE.store(state, Ordering::Relaxed);
+    let raw = ((state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33) as usize) % len;
+    match current {
+        Some(current) if len > 1 && raw == current => Some((raw + 1) % len),
+        Some(_) if len == 1 => None,
+        _ => Some(raw),
+    }
 }
 
 impl Drop for Controller {

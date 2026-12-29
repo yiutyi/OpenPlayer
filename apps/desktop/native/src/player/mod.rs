@@ -29,6 +29,7 @@ mod subtitle_style;
 mod theme;
 mod toolbar;
 mod transport;
+mod tv_channels;
 mod ui_state;
 #[cfg(unix)]
 mod unix_window;
@@ -187,6 +188,90 @@ pub fn run() {
     }
 }
 
+#[cfg(windows)]
+fn acquire_single_instance(media: &[PathBuf]) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+        System::Threading::CreateMutexW,
+        UI::WindowsAndMessaging::{
+            FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        },
+    };
+    let profile = std::env::var_os("OPENPLAYER_WINDOWS_SMOKE_PROFILE")
+        .and_then(|value| value.to_str().map(str::to_owned))
+        .filter(|value| !value.is_empty())
+        .map(|value| format!("-{value}"))
+        .unwrap_or_default();
+    let name: Vec<u16> = format!("Local\\OpenPlayerSingleInstance{profile}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // Never closed: the named mutex marks this process as the primary
+    // instance until it exits.
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+        let _ = std::fs::remove_file(controller::pending_open_file());
+        return true;
+    }
+    let title: Vec<u16> = WINDOW_TITLE
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // The previous instance may still be creating its window (for example
+    // right after an update restart). Give it a moment before assuming it is
+    // gone and starting normally.
+    let mut hwnd = std::ptr::null_mut();
+    for _ in 0..20 {
+        hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+        if !hwnd.is_null() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if hwnd.is_null() {
+        return true;
+    }
+    if !media.is_empty() {
+        use std::io::Write;
+        let pending = controller::pending_open_file();
+        if let Some(parent) = pending.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&pending)
+        {
+            for path in media {
+                let _ = file.write_all(path.as_os_str().as_encoded_bytes());
+                let _ = file.write_all(b"\n");
+            }
+        }
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+    }
+    false
+}
+
+/// Take files forwarded by a second launch, if any.
+pub(super) fn take_pending_open_paths() -> Vec<String> {
+    let path = controller::pending_open_file();
+    let Ok(bytes) = std::fs::read(&path) else {
+        return Vec::new();
+    };
+    let _ = std::fs::remove_file(&path);
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 // A single stream uses the same validation and private-history rules as
 // the Open URL dialog. Never treat it as a filesystem path or local media.
 fn startup_stream(media: &[PathBuf]) -> Option<String> {
@@ -201,6 +286,18 @@ fn run_player() -> Result<()> {
     };
     let _presence = controller::desktop_presence(options.mcp_profile.as_deref());
     if options.mcp_profile.is_some() && _presence.is_none() {
+        return Ok(());
+    }
+    // Custom single-instance guard: keep MCP launches and plugin packages on
+    // the upstream forwarding paths; ordinary media launches reuse the
+    // primary window unless multiple instances are enabled.
+    #[cfg(windows)]
+    if options.update_smoke.is_none()
+        && options.mcp_profile.is_none()
+        && options.packages.is_empty()
+        && !controller::allow_multiple_instances_enabled()
+        && !acquire_single_instance(&options.media)
+    {
         return Ok(());
     }
     // Only a package-only invocation can be satisfied by another window.

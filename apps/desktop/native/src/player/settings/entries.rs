@@ -459,6 +459,8 @@ impl PlayerView {
             ("timelinePreview", ui.timeline_preview, true),
             ("quietKeyboard", ui.quiet_keyboard, false),
             ("incognito", ui.incognito, false),
+            ("recursiveFolders", ui.recursive_folders, false),
+            ("allowMultipleInstances", ui.allow_multiple_instances, false),
         ] {
             native(
                 Playback,

@@ -96,6 +96,9 @@ const FEEDBACK_TIME: Duration = Duration::from_millis(1100);
 const SETTLE_TIME: Duration = Duration::from_millis(450);
 const AUDIO_BAR_CYCLE: f64 = 2.6;
 const AUDIO_BAR_HEIGHTS: [f32; 12] = [24., 42., 31., 54., 72., 58., 79., 48., 32., 54., 38., 24.];
+// Tallest bar. The waveform box keeps this height while the bars breathe so
+// the song title and metadata below it never shift up and down.
+const AUDIO_BAR_MAX_HEIGHT: f32 = 79.;
 
 pub(super) use fields::EditTarget;
 
@@ -113,6 +116,7 @@ pub(super) struct PlayerView {
     #[cfg(windows)]
     preparing_video: Option<Task<()>>,
     pending_files: Option<opening::PendingFiles>,
+    _pending_open_poll: Option<Task<()>>,
     video_adapter: Option<u32>,
     pub(super) controller: Controller,
     pub(super) layout_editor: super::settings::layout_editor::State,
@@ -349,6 +353,7 @@ impl PlayerView {
             #[cfg(windows)]
             preparing_video: None,
             pending_files: None,
+            _pending_open_poll: None,
             video_adapter,
             plans: control::plans::Plans::new(&controller.control_profile(), cx),
             control: control::Control::load(controller.control_profile(), mcp_request),
@@ -449,6 +454,7 @@ impl PlayerView {
         view.start_update_checks(cx);
         view.load_plugins(cx);
         view.start_control(cx);
+        view.start_pending_open_poll(cx);
         view
     }
 
@@ -1518,6 +1524,17 @@ impl PlayerView {
         };
         let caption_button =
             |name, label| tooltip(caption(name, palette), self.ui.label(label), palette);
+        let pinned = self.topmost;
+        let pin = tooltip(
+            caption("pin", palette).when(pinned, |button| button.bg(palette.accent_muted)),
+            self.ui.label(if pinned {
+                "controls.unpinWindow"
+            } else {
+                "controls.pinWindow"
+            }),
+            palette,
+        )
+        .on_click(cx.listener(|view, _, window, cx| view.toggle_topmost(window, cx)));
         let minimize = caption_button("minimize", "controls.minimize");
         let close = caption_button("close", "controls.close");
         #[cfg(windows)]
@@ -1539,10 +1556,11 @@ impl PlayerView {
                 div()
                     .id("titlebar-actions")
                     .flex()
-                    .max_w((window.viewport_size().width - px(184.)).max(px(0.)))
+                    .max_w((window.viewport_size().width - px(222.)).max(px(0.)))
                     .overflow_x_scroll()
                     .children(self.titlebar_actions(cx)),
             )
+            .child(pin)
             .child(minimize)
             .child(
                 // Client-area hit testing keeps Windows from showing Snap Layout on hover.
@@ -1564,6 +1582,48 @@ impl PlayerView {
                 )),
             )
             .child(close)
+    }
+
+    /// Centered song title and music mark drawn above embedded cover art.
+    fn music_cover_caption(&self) -> Div {
+        let palette = self.palette;
+        let Some(media) = self.ui.media.as_ref() else {
+            return div();
+        };
+        let codec = self.ui.audio_codec.as_deref().unwrap_or("audio").to_uppercase();
+        let (_, current, total) = self.timeline();
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .max_w(px(560.))
+                    .px(px(28.))
+                    .py(px(22.))
+                    .rounded(px(18.))
+                    .bg(palette.transport)
+                    .child(icon("music", palette.accent, 40.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(24.))
+                            .text_color(palette.text)
+                            .child(media.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(palette.muted)
+                            .child(format!("{codec} · {current} / {total}")),
+                    ),
+            )
     }
 
     fn stage(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -1637,7 +1697,8 @@ impl PlayerView {
                                 .flex_col()
                                 .items_center()
                                 .gap_3()
-                                .child(div().flex().items_center().gap_2().children(
+                                .child(icon("music", palette.accent, 34.))
+                                .child(div().flex().items_center().justify_center().gap_2().h(px(AUDIO_BAR_MAX_HEIGHT)).children(
                                     AUDIO_BAR_HEIGHTS.into_iter().enumerate().map(
                                         |(index, base)| {
                                             let height = if self.reduced_motion {
@@ -1967,6 +2028,9 @@ impl Render for PlayerView {
             overlay = overlay
                 .child(self.stage(window, cx))
                 .children(self.service_caption(show_chrome));
+            if self.ui.music_cover && self.ui.media.is_some() && mini.is_none() {
+                overlay = overlay.child(self.music_cover_caption());
+            }
         }
         if self.monitor && !wall_open && !expanded {
             overlay = overlay.child(self.performance_monitor(window));
