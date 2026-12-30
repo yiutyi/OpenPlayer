@@ -11,9 +11,6 @@ use std::{borrow::Cow, collections::HashMap, sync::LazyLock};
 use gpui::{AnyElement, AssetSource, Rgba, SharedString, prelude::*, px, rgba, svg};
 use serde::Deserialize;
 
-mod palettes;
-pub(super) use palettes::BUILT_IN_THEMES;
-
 pub(super) const LOGO: &str = "openplayer-logo-transparent.svg";
 const LOGO_SVG: &[u8] = include_bytes!("../../icons/openplayer-logo-transparent.svg");
 

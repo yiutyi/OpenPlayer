@@ -40,6 +40,5 @@
   "tracks": "M4 7h7M15 7h5M11 5v4M4 12h12M20 12h0M16 10v4M4 17h4M12 17h8M8 15v4",
   "tv": "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7ZM8 21h8M12 17v4",
   "volume": "M4 10v4h4l5 4V6l-5 4H4Z M16 9a4 4 0 0 1 0 6",
-  "volumeMuted": "M4 10v4h4l5 4V6l-5 4H4Z M17 9l4 6M21 9l-4 6",
-  "music": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+  "volumeMuted": "M4 10v4h4l5 4V6l-5 4H4Z M17 9l4 6M21 9l-4 6"
 }

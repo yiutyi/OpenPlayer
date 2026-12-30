@@ -157,31 +157,13 @@ impl Transport {
             return Ok(read_file(&folder.join(name), limit)?);
         }
         let url = format!("https://arechen.github.io/openplayer-market/{name}");
-        // Local customization: retry transient network or server failures so a
-        // flaky connection to GitHub Pages does not break the plugin market.
-        for attempt in 1..=3u64 {
-            let error = match self
-                .client
-                .get(&url)
-                .timeout(Duration::from_secs(15))
-                .send()
-            {
-                Ok(response) => match response.error_for_status() {
-                    Ok(response) => return small_body(response, limit),
-                    Err(error) => error,
-                },
-                Err(error) => error,
-            };
-            let retryable = error.status().map_or(
-                error.is_timeout() || error.is_connect() || error.is_request(),
-                |status| status.is_server_error() || matches!(status.as_u16(), 408 | 429),
-            );
-            if attempt == 3 || !retryable {
-                return Err(error.into());
-            }
-            std::thread::sleep(Duration::from_millis(500 * attempt));
-        }
-        unreachable!("market retry loop always returns")
+        let response = self
+            .client
+            .get(url)
+            .timeout(Duration::from_secs(15))
+            .send()?
+            .error_for_status()?;
+        small_body(response, limit)
     }
     fn blob(&self, id: &str) -> Result<Vec<u8>> {
         ensure!(hash(id), "Bad market digest");

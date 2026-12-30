@@ -6,13 +6,27 @@ use std::{collections::BTreeMap, path::PathBuf};
 pub(super) const LAYOUT: &str = "emptyWindowLayout";
 pub(super) const APPEARANCE: &str = "nativeThemeChoice";
 pub(super) const ACCENT: &str = "accentOverride";
-pub(super) const THEME: &str = "themeId";
 pub(super) const LANGUAGE: &str = "languageMode";
 pub(super) const INCOGNITO: &str = "incognitoMode";
+#[cfg(windows)]
+pub(super) const MEDIA_ACCESS: &str = "windowsMediaAccess";
+#[cfg(windows)]
+pub(super) const ACCESS_NOTICE: &str = "windowsSandboxNotice";
+#[cfg(target_os = "macos")]
+pub(super) const MEDIA_ACCESS: &str = "macosMediaAccess";
+#[cfg(target_os = "macos")]
+pub(super) const ACCESS_NOTICE: &str = "macosSandboxNotice";
+// A profile copied from another OS must never carry full-access consent.
+#[cfg(target_os = "linux")]
+pub(super) const MEDIA_ACCESS: &str = "linuxMediaAccess";
+#[cfg(target_os = "linux")]
+pub(super) const ACCESS_NOTICE: &str = "linuxSandboxNotice";
 pub(super) const MOUSE: &str = "stageMouseBindings";
 pub(super) const HIDE_DELAY: &str = "playbackControlsIdleSeconds";
 pub(super) const QUIET_KEYBOARD: &str = "quietKeyboardControls";
 pub(super) const TIMELINE_PREVIEW: &str = "timelinePreview";
+#[cfg(target_os = "linux")]
+pub(super) const HIGH_PRECISION_COLOR: &str = "highPrecisionColor";
 pub(super) const TITLEBAR_OPACITY: &str = "titlebarOpacity";
 pub(super) const TRANSPORT_OPACITY: &str = "transportOpacity";
 pub(super) const SHORTCUTS: &str = "nativeShortcutBindings";
@@ -29,14 +43,12 @@ pub(super) const SETTINGS_WINDOW: &str = "settingsWindow";
 pub(super) const MENU: &str = "playerMenuOverrides";
 pub(super) const NATIVE_PLAYBACK_CONTROLS: &str = "hiddenNativePlaybackControls";
 pub(super) const EXPORT_QUEUE: &str = "nativeVideoExportQueue";
-pub(super) const NATIVE_PLAYBACK_CONTROLS_ORDER: &str = "nativePlaybackControlsOrder";
 pub(super) const CAPTURE_OPTIONS: &str = "nativeCaptureOptions";
 pub(super) const PICTURE: &str = "nativePicture";
 pub(super) const SUBTITLE_STYLE: &str = "nativeSubtitleStyle";
 pub(super) const FRAME_GENERATION_RESOLUTION: &str = "nativeFrameGenerationResolution";
 pub(super) const NEURAL_RENDERING: &str = "nativeNeuralRendering";
 pub(super) const COMPUTE_GPUS: &str = "nativeComputeGpus";
-pub(super) const ALLOW_MULTIPLE_INSTANCES: &str = "allowMultipleInstances";
 pub(super) const DEFAULT_TITLEBAR_OPACITY: f64 = 0.42;
 pub(super) const DEFAULT_TRANSPORT_OPACITY: f64 = 0.70;
 
@@ -146,23 +158,6 @@ pub(super) fn storage_directory() -> PathBuf {
         .join("storage")
 }
 
-/// Whether the user opted into running several player windows at once.
-pub(super) fn allow_multiple_instances_enabled() -> bool {
-    let path = storage_directory().join("openplayer-settings.redb");
-    openplayer_storage::settings(&path, [ALLOW_MULTIPLE_INSTANCES])
-        .ok()
-        .is_some_and(|stored| {
-            stored
-                .get(ALLOW_MULTIPLE_INSTANCES)
-                .is_some_and(|value| value == "true")
-        })
-}
-
-/// Files handed over by a second launch to the primary instance.
-pub(super) fn pending_open_path() -> PathBuf {
-    storage_directory().join("pending-open.txt")
-}
-
 pub(super) struct Preferences {
     path: PathBuf,
     // Refresh the settings index only on configuration edits, never on playback ticks.
@@ -186,13 +181,18 @@ impl Preferences {
                 ACCENT,
                 APPEARANCE,
                 LAYOUT,
-                THEME,
                 LANGUAGE,
                 INCOGNITO,
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                MEDIA_ACCESS,
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                ACCESS_NOTICE,
                 QUIET_KEYBOARD,
                 MOUSE,
                 HIDE_DELAY,
                 TIMELINE_PREVIEW,
+                #[cfg(target_os = "linux")]
+                HIGH_PRECISION_COLOR,
                 TITLEBAR_OPACITY,
                 TRANSPORT_OPACITY,
                 SHORTCUTS,
@@ -209,14 +209,12 @@ impl Preferences {
                 SETTINGS_WINDOW,
                 NATIVE_PLAYBACK_CONTROLS,
                 EXPORT_QUEUE,
-                NATIVE_PLAYBACK_CONTROLS_ORDER,
                 CAPTURE_OPTIONS,
                 PICTURE,
                 SUBTITLE_STYLE,
                 FRAME_GENERATION_RESOLUTION,
                 NEURAL_RENDERING,
                 COMPUTE_GPUS,
-                ALLOW_MULTIPLE_INSTANCES,
             ],
         )
     }
@@ -238,6 +236,18 @@ impl Preferences {
 
     pub(super) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    // A failed access change must not sit in the normal write-behind queue
+    // and silently take effect on a later settings flush.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub(super) fn commit_access(&mut self, value: Option<String>) -> anyhow::Result<()> {
+        openplayer_storage::write_settings(
+            &self.path,
+            &mut BTreeMap::from([(MEDIA_ACCESS, value)]),
+        )?;
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
     }
 
     pub(super) fn load_shortcuts(&self, stored: Option<&str>) -> BTreeMap<String, String> {

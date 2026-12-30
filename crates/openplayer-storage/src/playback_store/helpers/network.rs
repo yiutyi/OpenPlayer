@@ -41,7 +41,7 @@ pub(in crate::playback_store) fn normalize_network_stream_url(
 pub(in crate::playback_store) fn is_supported_network_stream_scheme(scheme: &str) -> bool {
     matches!(
         scheme,
-        "http" | "https" | "rtmp" | "rtmps" | "rtsp" | "rtsps" | "rtp" | "udp"
+        "http" | "https" | "rtmp" | "rtmps" | "rtsp" | "rtsps"
     )
 }
 

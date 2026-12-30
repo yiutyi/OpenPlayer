@@ -42,10 +42,6 @@ const DEFAULT_TIME_DISPLAY_MODE: &str = "timecode";
 const MIN_PLAYBACK_SPEED: f64 = 0.25;
 const MAX_PLAYBACK_SPEED: f64 = 4.0;
 
-fn default_recursive_folders() -> bool {
-    true
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackHistoryEntry {
@@ -75,14 +71,6 @@ pub struct PlaybackSettings {
     pub playback_speed: f64,
     pub video_fill: bool,
     pub time_display_mode: String,
-    #[serde(default)]
-    pub shuffle: bool,
-    #[serde(default)]
-    pub autoplay_next: bool,
-    /// Whether shuffle / sequential auto-advance also walks subdirectories of
-    /// the current media's folder.
-    #[serde(default = "default_recursive_folders")]
-    pub recursive_folders: bool,
 }
 
 impl Default for PlaybackSettings {
@@ -94,9 +82,6 @@ impl Default for PlaybackSettings {
             playback_speed: DEFAULT_PLAYBACK_SPEED,
             video_fill: false,
             time_display_mode: DEFAULT_TIME_DISPLAY_MODE.to_string(),
-            shuffle: false,
-            autoplay_next: false,
-            recursive_folders: true,
         }
     }
 }
@@ -110,9 +95,6 @@ pub struct PlaybackSettingsUpdate {
     pub playback_speed: Option<f64>,
     pub video_fill: Option<bool>,
     pub time_display_mode: Option<String>,
-    pub shuffle: Option<bool>,
-    pub autoplay_next: Option<bool>,
-    pub recursive_folders: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

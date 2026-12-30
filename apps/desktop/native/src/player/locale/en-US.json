@@ -305,6 +305,7 @@
     "getVc": "Get Microsoft runtime"
   },
   "common": {
+    "confirm": "Confirm",
     "appName": "OpenPlayer",
     "loading": "Loading",
     "reset": "Reset",
@@ -707,13 +708,7 @@
     "closeWindow": "Close Window",
     "openNetworkStream": "Open Network Stream",
     "mediaProperties": "Media properties",
-    "fitWindowToVideo": "Fit Window to Video",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Fit Window to Video"
   },
   "settings": {
     "title": "Settings",
@@ -861,6 +856,29 @@
         "de-DE": "Deutsch"
       }
     },
+    "access": {
+      "group": "Media security",
+      "mode": "Local media permissions",
+      "modeDescription": "The sandbox restricts file and network access during decoding, previews, exports and video enhancement. Full access uses your account permissions. Restart OpenPlayer to apply changes.",
+      "linuxDescription": "By default, bubblewrap isolates local playback, local video in plugins, thumbnail generation and media inspection. Network playback, exports and external tools run outside the sandbox. Changes take effect after restart.",
+      "linuxFullBody": "When you confirm, OpenPlayer will restart automatically. Running tasks may delay the restart. Local media processes will then be able to read and write files and access the network with your account permissions. Malicious files could expose or erase your data. Allow full access only for trusted sources.",
+      "linuxSandboxBody": "By default, OpenPlayer uses a sandbox for local playback (including videos in plugins), thumbnails and media details. Network playback, exports and external tools run outside it. The sandbox can’t guarantee a file is safe. Manage this in Settings › Playback.",
+      "sandbox": "Sandbox (recommended)",
+      "full": "Full access",
+      "sandboxTitle": "Media sandbox is on",
+      "sandboxBody": "Local media runs in restricted processes by default. Some plugins or external tools may have limited functionality. The sandbox can’t guarantee a file is safe. Manage this in Settings › Playback.",
+      "fullTitle": "Allow full access?",
+      "fullBody": "After restart, local media processes and approved video enhancement plugins can read and write files and access the network with your account permissions. Malicious media or plugins could expose or destroy your data. Use only with trusted sources. When you confirm, OpenPlayer will restart automatically. If tasks are running, the restart may be delayed.",
+      "allow": "Allow and restart",
+      "cancel": "Cancel",
+      "ack": "Got it",
+      "sandboxActive": "Sandbox is still active. OpenPlayer will restart automatically when the current task finishes.",
+      "fullActive": "Full access is on. Restart to restore the sandbox.",
+      "fullWarning": "Full access is on. Use only trusted media and plugins.",
+      "blocked": "Full access unavailable. Using the sandbox. Start OpenPlayer as a standard user.",
+      "restartFailed": "Access saved. Automatic restart failed. Please restart OpenPlayer manually.",
+      "saveFailed": "Couldn’t save permissions. Try again."
+    },
     "playback": {
       "title": "Playback",
       "subtitle": "History and control experience",
@@ -869,15 +887,13 @@
       "incognitoDescription": "Keep existing history. New media, streams and resume positions stay out of history even after you leave private mode.",
       "timelinePreview": "Timeline previews",
       "timelinePreviewDescription": "Hover over the seek bar to preview a frame, then move onto it to see nearby frames. Available for local videos.",
+      "highPrecisionColor": "High-precision color conversion",
+      "highPrecisionColorDescription": "Improves chroma sampling and rounding accuracy in the main video at the cost of higher CPU usage. Takes effect on the next frame.",
       "controlsIdle": "Hide playback controls after",
       "alwaysShow": "Always show",
       "seconds": "s",
       "quietKeyboard": "Keep controls hidden when using arrow keys",
-      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls",
-      "recursiveFolders": "Include subfolders",
-      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
-      "allowMultipleInstances": "Allow multiple windows",
-      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
+      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls"
     },
     "shellPreview": {
       "title": "Explorer Preview",
@@ -982,6 +998,12 @@
     }
   },
   "media": {
+    "unplayable": "Cannot play this media. It may be empty, damaged, or in an unsupported format.",
+    "openFailed": "Cannot open this media. Check the file path or URL and your access permissions.",
+    "previewUnavailable": "Could not start the isolated preview process.",
+    "workerUnavailable": "Could not start isolated playback. The file was not opened.",
+    "linuxWorkerUnavailable": "Couldn’t start the sandbox. The file was not opened. Check that bubblewrap is installed and user namespaces are available.",
+    "workerStopped": "The playback process stopped. Reopen the file to retry.",
     "speed": "Playback Speed",
     "loopMode": "Loop Mode",
     "videoLayout": "Video Layout",
@@ -1154,17 +1176,7 @@
     "maximizeWindow": "Maximize window",
     "restore": "Restore window",
     "close": "Close window",
-    "morePlaybackControls": "More playback controls",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "pinWindow": "Keep window on top",
-    "unpinWindow": "Stop keeping window on top"
+    "morePlaybackControls": "More playback controls"
   },
   "textInput": {
     "singleLine": "Single line only. Paste canceled.",

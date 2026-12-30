@@ -31,7 +31,7 @@ pub enum PlaybackCommand {
     SeekBy(f64),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Repeat {
     Off,
     One,
@@ -83,24 +83,11 @@ impl PlaybackSession {
         mode: Repeat,
         next: Option<usize>,
     ) -> Option<EndAction> {
-        self.observe_end_with(eof, mode, next, false)
-    }
-
-    /// `autoplay_next` keeps playing the following item at EOF while the loop
-    /// mode is off; unlike Repeat::All it stops at the end of the list.
-    pub fn observe_end_with(
-        &mut self,
-        eof: bool,
-        mode: Repeat,
-        next: Option<usize>,
-        autoplay_next: bool,
-    ) -> Option<EndAction> {
         let first = eof && !self.ended;
         self.ended = eof;
         first.then(|| match mode {
             Repeat::One => EndAction::Restart,
             Repeat::All => next.map_or(EndAction::Restart, EndAction::Advance),
-            Repeat::Off if autoplay_next => next.map_or(EndAction::Hold, EndAction::Advance),
             Repeat::Off => EndAction::Hold,
         })
     }
@@ -203,31 +190,6 @@ mod tests {
         assert_eq!(
             session.observe_end(true, Repeat::Off, Some(1)),
             Some(EndAction::Hold)
-        );
-    }
-
-    #[test]
-    fn autoplay_next_advances_while_loop_is_off_and_holds_at_the_end() {
-        let mut session = PlaybackSession::default();
-        assert_eq!(
-            session.observe_end_with(true, Repeat::Off, Some(2), true),
-            Some(EndAction::Advance(2))
-        );
-        assert_eq!(session.observe_end_with(true, Repeat::Off, Some(2), true), None);
-        session.observe_end_with(false, Repeat::Off, None, true);
-        assert_eq!(
-            session.observe_end_with(true, Repeat::Off, None, true),
-            Some(EndAction::Hold)
-        );
-        session.observe_end_with(false, Repeat::Off, Some(1), false);
-        assert_eq!(
-            session.observe_end_with(true, Repeat::Off, Some(1), false),
-            Some(EndAction::Hold)
-        );
-        session.observe_end_with(false, Repeat::One, Some(1), true);
-        assert_eq!(
-            session.observe_end_with(true, Repeat::One, Some(1), true),
-            Some(EndAction::Restart)
         );
     }
 

@@ -12,6 +12,8 @@ mod capture;
 mod controller;
 mod frame_read;
 mod interaction;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod isolation;
 mod locale;
 mod media_info;
 mod menu;
@@ -29,7 +31,6 @@ mod subtitle_style;
 mod theme;
 mod toolbar;
 mod transport;
-mod tv_channels;
 mod ui_state;
 #[cfg(unix)]
 mod unix_window;
@@ -51,6 +52,8 @@ const WINDOW_TITLE: &str = "OpenPlayer";
 #[derive(Default)]
 struct Options {
     media: Vec<PathBuf>,
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    resume: Option<controller::ResumePlayback>,
     packages: Vec<PathBuf>,
     market: Option<String>,
     adapter: Option<u32>,
@@ -61,6 +64,32 @@ struct Options {
 
 impl Options {
     fn parse() -> Result<Option<Self>> {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if std::env::args_os().nth(1).as_deref()
+            == Some(std::ffi::OsStr::new("--resume-local-session"))
+        {
+            let mut args = std::env::args_os().skip(2);
+            let adapter = match args.next() {
+                None => None,
+                Some(flag) if flag == "--adapter" => Some(
+                    args.next()
+                        .context("Missing GPU index")?
+                        .to_string_lossy()
+                        .parse()?,
+                ),
+                _ => bail!("Invalid session arguments"),
+            };
+            anyhow::ensure!(args.next().is_none(), "Invalid session arguments");
+            // A cancelled transfer simply closes the pipe. The permission
+            // setting is always read from the profile, never from this data.
+            return Ok(
+                controller::ResumePlayback::read(std::io::stdin().lock()).map(|resume| Self {
+                    resume,
+                    adapter,
+                    ..Default::default()
+                }),
+            );
+        }
         Self::parse_args(std::env::args_os().skip(1))
     }
 
@@ -155,12 +184,11 @@ impl Options {
 }
 
 pub fn run() {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     if std::env::args_os().nth(1).as_deref()
-        == Some(std::ffi::OsStr::new("--openplayer-offline-video"))
+        == Some(std::ffi::OsStr::new(openplayer_isolation::WORKER_ARG))
     {
-        if let Err(error) = capture::export::offline::process() {
-            eprintln!("Offline processing failed: {error:#}");
+        if isolation::serve().is_err() {
             std::process::exit(1);
         }
         return;
@@ -188,90 +216,6 @@ pub fn run() {
     }
 }
 
-#[cfg(windows)]
-fn acquire_single_instance(media: &[PathBuf]) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
-        System::Threading::CreateMutexW,
-        UI::WindowsAndMessaging::{
-            FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
-        },
-    };
-    let profile = std::env::var_os("OPENPLAYER_WINDOWS_SMOKE_PROFILE")
-        .and_then(|value| value.to_str().map(str::to_owned))
-        .filter(|value| !value.is_empty())
-        .map(|value| format!("-{value}"))
-        .unwrap_or_default();
-    let name: Vec<u16> = format!("Local\\OpenPlayerSingleInstance{profile}")
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    // Never closed: the named mutex marks this process as the primary
-    // instance until it exits.
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-    if handle.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-        let _ = std::fs::remove_file(controller::pending_open_file());
-        return true;
-    }
-    let title: Vec<u16> = WINDOW_TITLE
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    // The previous instance may still be creating its window (for example
-    // right after an update restart). Give it a moment before assuming it is
-    // gone and starting normally.
-    let mut hwnd = std::ptr::null_mut();
-    for _ in 0..20 {
-        hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-        if !hwnd.is_null() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    if hwnd.is_null() {
-        return true;
-    }
-    if !media.is_empty() {
-        use std::io::Write;
-        let pending = controller::pending_open_file();
-        if let Some(parent) = pending.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&pending)
-        {
-            for path in media {
-                let _ = file.write_all(path.as_os_str().as_encoded_bytes());
-                let _ = file.write_all(b"\n");
-            }
-        }
-    }
-    unsafe {
-        if IsIconic(hwnd) != 0 {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        SetForegroundWindow(hwnd);
-    }
-    false
-}
-
-/// Take files forwarded by a second launch, if any.
-pub(super) fn take_pending_open_paths() -> Vec<String> {
-    let path = controller::pending_open_file();
-    let Ok(bytes) = std::fs::read(&path) else {
-        return Vec::new();
-    };
-    let _ = std::fs::remove_file(&path);
-    String::from_utf8_lossy(&bytes)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
 // A single stream uses the same validation and private-history rules as
 // the Open URL dialog. Never treat it as a filesystem path or local media.
 fn startup_stream(media: &[PathBuf]) -> Option<String> {
@@ -286,18 +230,6 @@ fn run_player() -> Result<()> {
     };
     let _presence = controller::desktop_presence(options.mcp_profile.as_deref());
     if options.mcp_profile.is_some() && _presence.is_none() {
-        return Ok(());
-    }
-    // Custom single-instance guard: keep MCP launches and plugin packages on
-    // the upstream forwarding paths; ordinary media launches reuse the
-    // primary window unless multiple instances are enabled.
-    #[cfg(windows)]
-    if options.update_smoke.is_none()
-        && options.mcp_profile.is_none()
-        && options.packages.is_empty()
-        && !controller::allow_multiple_instances_enabled()
-        && !acquire_single_instance(&options.media)
-    {
         return Ok(());
     }
     // Only a package-only invocation can be satisfied by another window.
@@ -319,12 +251,33 @@ fn run_player() -> Result<()> {
     let launch_error = Rc::new(RefCell::new(None));
     let result = launch_error.clone();
 
+    // Read the same profile once, before early video preparation can spawn the
+    // first worker. A running player never changes its worker policy in place.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let (controller, resuming) = {
+        let mut controller = Controller::new(Vec::new());
+        controller.configure_media_access()?;
+        if let Some(session) = options.resume {
+            controller.resume_after_restart(session)?;
+        }
+        let resuming = controller.awaiting_playback_core();
+        (controller, resuming)
+    };
     #[cfg(windows)]
     let preference = remote_gpu::Preference::for_remote_session();
-    #[cfg(windows)]
-    let preparation =
-        (!options.media.is_empty()).then(|| video::PreparedVideo::start(options.adapter));
     let stream = startup_stream(&options.media);
+    #[cfg(windows)]
+    let preparation = (resuming || !options.media.is_empty()).then(|| {
+        let file = if resuming || stream.is_some() {
+            None
+        } else {
+            controller.startup_file(&options.media)
+        };
+        video::PreparedVideo::start_with_file(options.adapter, stream.is_none(), file)
+    });
+    #[cfg(unix)]
+    let preparation = (resuming || !options.media.is_empty())
+        .then(|| video::PreparedVideo::start(options.adapter, stream.is_none()));
     let startup_files = (stream.is_none() && !options.media.is_empty()).then(|| {
         player_view::FileRequest::start(
             options
@@ -353,14 +306,19 @@ fn run_player() -> Result<()> {
     app.run(move |cx: &mut App| {
         // A dropdown fits the viewport. Keep it on its existing swap chain.
         gpui_base::set_popups_beyond_window(false, cx);
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let controller = Controller::new(Vec::new());
         let launch = window_layout::placement::launch(
             &controller.snapshot().layout,
-            stream.is_some() || startup_files.is_some(),
+            stream.is_some() || startup_files.is_some() || controller.awaiting_playback_core(),
             cx,
         );
+        #[cfg(windows)]
+        let defer_show = startup_files.is_some() || resuming;
         let window = cx.open_window(
             WindowOptions {
+                #[cfg(windows)]
+                show: !defer_show,
                 // A visible video must retain its presentation cadence after focus changes.
                 inactive_frame_interval: None,
                 window_bounds: Some(launch.bounds),
@@ -406,14 +364,24 @@ fn run_player() -> Result<()> {
                         window,
                         cx,
                     );
-                    #[cfg(windows)]
+                    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                     {
                         player.video_preparation = preparation;
+                        #[cfg(windows)]
+                        if resuming {
+                            player.begin_file_launch(window, cx);
+                        }
+                    }
+                    #[cfg(unix)]
+                    if resuming {
+                        player.sync_playback_core(window, cx);
                     }
                     if let Some(address) = stream {
                         player.send("submitStream", serde_json::Value::String(address), cx);
                     } else if let Some(files) = startup_files {
                         player.open_files(files, false, cx);
+                        #[cfg(windows)]
+                        player.begin_file_launch(window, cx);
                     }
                     if let Some(id) = options.market {
                         let owner = cx.weak_entity();
