@@ -159,3 +159,53 @@
 ### 5. 2026-12-29 图标修复
 - 发现播放栏「随机播放」「自动连播」「电视列表」按钮图标空白：合并 3.10.5 时 `theme/native-icon-paths.json` 只补回了 `palette`，遗漏 `shuffle`、`autoplayNext`、`tv` 三个自定义字形。
 - 从 3.8.1 自定义版恢复三个字形路径并重新编译、部署；产物 101,711,529 字节，SHA-256 `66a69dc0780728309ebed378df775cca56c25ab6e6c3f1077ddd3908462597dd`；截图验证播放栏图标正常显示。
+
+
+## 六、升级至 v4.0.0（2026-12-30）
+
+### 1. 分支与提交
+- `f3c0d60` OpenPlayer 4.0.0 官方源码（tag 与分支 `up400`，其 tree 与 GitHub 上游 `AreChen/OpenPlayer` 的 `v4.0.0` 标签 `7070b32d` 完全一致）
+- `97fcfba` Custom modifications on 4.0.0（来源 `OpenPlayer-custom-4.0.0-src.zip`，相对官方 4.0.0 共 34 个文件差异）
+- `5a33f98` Re-apply market retry fix on 4.0.0 and restore custom change log（cherry-pick 自 `f0a84ee`，并取回 zip 中缺失的 `CUSTOM_CHANGES.md`）
+- `1387351` Default Windows local media access to full access (OpenPlayer-custom)（见第 4 节）
+- 当前分支 `upgrade-4.0.0` 即 **4.0.0 + 全部自定义改动**（相对 `up400` 共 37 个文件，约 +2200 / -105 行，含本文件）
+
+### 2. 4.0.0 上游主要变化
+- 新增 `crates/openplayer-isolation` 本地媒体隔离：Windows 默认用 AppContainer 启动四类工作进程（Preview 预览 / Playback 本地播放 / Export 截图、录制、导出、取音 / Effects 原生画质增强），每个进程放在单进程作业对象中、只继承指定管道句柄，启动双方互验令牌。
+- 新增「设置 → 播放 → 媒体安全 → 本地媒体权限」：「沙盒（推荐）」/「完全访问」，偏好键 `windowsMediaAccess`（完全访问值 `full-access-v1`）、首次提示键 `windowsSandboxNotice`；切换后自动重启生效。
+- 新增 `docs/architecture/windows-isolation.md`（及中文版）等隔离设计文档与回归测试；其余为上游常规改进。
+
+### 3. 自定义改动沿用情况（与 3.10.5 自定义版一致的功能）
+- 播放核心 `crates/openplayer-core/src/lib.rs`：`observe_end_with` 自动连播、循环与随机语义。
+- 存储 `crates/openplayer-storage`：`PlaybackSettings` 的 `shuffle`、`autoplay_next`、`recursive_folders`（默认 true）字段；网络流协议新增 `rtp`/`udp`。
+- 控制器 `controller.rs` / `controller/ui.rs` / `controller/tests.rs`：播放历史回退、当前目录（可递归）展开连播、随机下一首、内置 TV 频道列表、`toggleShuffle`/`toggleAutoplayNext`/`toggleRecursiveFolders`/`openTvList`/`cycleTheme`/`moveNativePlaybackControl` 等命令、播放速度 3.0x、主题切换。
+- 偏好 `controller/preferences.rs`：`themeId`、`nativePlaybackControlsOrder`（向 `TOOLBAR_ORDER` 迁移）、`allowMultipleInstances`、`pending-open.txt`。
+- 界面：`player_view.rs`（音乐封面叠加层、音频波形固定高度、标题栏置顶按钮）、`toolbar.rs`（随机 / 自动连播 / 主题 / 电视 4 个自定义按钮与布局）、`menu.rs`（5 个自定义菜单项）、`theme/catalog.rs` + `theme/palettes.rs`（30 套配色）、`theme/native-icon-paths.json`（45 项，含 `palette`/`shuffle`/`autoplayNext`/`tv`，来自 `7ce2ede`）、`tv_channels.rs`（83 个 RTP 频道）。
+- 设置页 `settings/entries.rs` 补入「包含子目录」（`recursiveFolders`）与「允许多开」（`allowMultipleInstances`）两个播放开关；9 个语言包补齐自定义键；`build.rs` 保留跨平台 windres。
+- 插件市场瞬时失败重试（`5a33f98` cherry-pick）。
+
+### 4. Windows 默认本地媒体权限改为「完全访问」（2026-12-30）
+- **现象**：4.0.0（官方解包 exe 与自定义版一致）在默认沙盒下打开本地文件报「无法启动沙盒播放，文件未打开。」，日志 `Could not initialize isolated playback: failed to fill whole buffer`。
+- **根因**：沙盒 worker 是 AppContainer 进程，需按路径加载程序目录下的 `openplayer-desktop.exe` 与 `libmpv-2.dll`。`C:/` 与 `C:/Users` 授予了 `BUILTIN\Users` 遍历权限，但 `C:/Users/<用户>` 的 DACL 只有 SYSTEM、Administrators 与用户本人，没有 `ALL APPLICATION PACKAGES` 也没有角色 SID 的遍历权限；AppContainer 在用户目录这一级即被拒绝，进程在进入 `main` 之前就以 `0xC0000022`（STATUS_ACCESS_DENIED）退出。上游 `allow_image()` 只给 exe 与 `libmpv` 文件本身加 ACE，不覆盖祖先目录遍历。官方默认安装到 `%LOCALAPPDATA%\Programs\OpenPlayer`，同样位于用户目录下，因此本机必然失败（官方安装包脚本也未对目录做授权）。
+- **验证实验**：把角色 SID 的遍历 ACE 加到测试目录及其祖先时，`SetSecurityInfo`/`SetNamedSecurityInfo` 对已有大量子项的目录（如 `Downloads`、`C:/Users/ralf`）会长时间卡住（`icacls` 亦同），不适合放进启动路径。
+- **改动**（`apps/desktop/native/src/player/controller/access.rs`）：
+  - Windows 下偏好键 `windowsMediaAccess` 缺失时默认 `AccessMode::FullAccess`；
+  - 在设置中显式选择沙盒写入 `sandbox-v1`，选择完全访问写入 `full-access-v1`；无法识别的值仍回退沙盒；
+  - Linux/macOS 及其他平台默认仍为沙盒；相应更新 3 项单元测试。
+- **说明**：完全访问仍保留进程分离、作业限制、句柄筛选、超时与插件授权；如将程序装到 `C:/Program Files\OpenPlayer` 一类具备 `ALL APPLICATION PACKAGES` 遍历权限的目录（需管理员），可在设置中切回沙盒（本机未验证）。
+
+### 5. 环境、构建与产物
+- 工具链同第五节：Rust 1.101.0 `x86_64-pc-windows-gnu`、w64devkit 2.12.1、fxc.exe（Windows SDK 10.0.26100.1）、libmpv v0.42.0（Windows 版 `libmpv-2.dll` 未变）。
+- 构建命令：`cargo build --release -p openplayer-desktop`，0 warnings（日志 `logs/build400_full_access.log`）。
+- 产物：`target/release/openplayer-desktop.exe`，102,435,923 字节，SHA-256 `2a51dc3dc68cafde41015fe404829c86f4d982a414bb0a5f671e2b280b1c1a67`，版本 4.0.0。
+- 已部署到 `app\openPlayer\openplayer-desktop.exe` 与 `dist\openplayer-desktop.exe`；`libmpv-2.dll`、`offline-plugins` 保持不变；3.10.5 自定义版备份于 `app\_backup\2026-12-30\openplayer-desktop-3.10.5-custom.exe`（SHA-256 `66a69dc0780728309ebed378df775cca56c25ab6e6c3f1077ddd3908462597dd`）。
+
+### 6. 验证
+- 单元测试（`access::tests`、`toolbar::tests`、`theme::catalog::tests`、`settings::layout_editor::tests`、`controller::tests` 过滤运行）：34 passed，4 failed；3 项 `access::tests` 全部通过。4 项既有本地播放测试（`first_local_file_preloads_paused_and_attaches_only_once`、`headless_session_switches_seeks_stops_and_reopens`、`late_subtitle_discovery_keeps_manual_selection_and_cancels_on_stop`、`local_video_loops_without_polling_and_only_reports_automatic_wraps`）仍以 `failed to fill whole buffer` 失败，原因是测试进程自身在用户目录下以默认沙盒启动 worker，与自定义改动无关。
+- 实机验证（截图核对）：
+  - 全新 smoke profile、不写任何偏好直接启动：默认以完全访问运行（主进程 + worker 两个进程），打开 20 秒测试音频 `test_tone.wav` 成功播放（00:11 / 00:20）并写入播放历史；
+  - 播放栏图标完整：列表、停止、播放、循环、随机、自动连播、主题、电视、音量、1x、字幕 H、CC、播放列表、全屏；
+  - 「设置 → 播放」显示「包含子目录」（默认开）、「允许多开」（切换后写回设置，已恢复为关）、播放栏布局「自定义」；
+  - 「媒体安全 → 本地媒体权限」显示「完全访问」及警示文字，下拉可选「沙盒（推荐）/ 完全访问」；选择沙盒后显示「当前为完全访问，重启后恢复沙盒。」并写入 `sandbox-v1`；
+  - 部署目录 `app\openPlayer` 以真实用户配置启动（原 3.10.5 配置与历史），成功播放 `test_tone.wav`（00:11 / 00:20），原有主题与窄窗口布局保留。
+- 此前已确认默认沙盒下的失败在官方 4.0.0 exe 上同样复现（`0xC0000022`）。
