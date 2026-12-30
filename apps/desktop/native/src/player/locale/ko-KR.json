@@ -1,5 +1,6 @@
 {
   "iconNames": {
+    "autoplayNext": "다음 자동 재생",
     "bookmark": "북마크",
     "camera": "스크린샷",
     "check": "체크",
@@ -21,10 +22,12 @@
     "home": "홈",
     "info": "정보",
     "more": "더 보기",
+    "music": "음악",
     "palette": "팔레트",
     "pin": "고정",
     "record": "녹화",
     "search": "검색",
+    "shuffle": "무작위 재생",
     "sparkles": "반짝임",
     "tv": "TV",
     "typography": "글꼴",
@@ -708,7 +711,13 @@
     "closeWindow": "창 닫기",
     "openNetworkStream": "네트워크 스트림 열기",
     "mediaProperties": "미디어 속성",
-    "fitWindowToVideo": "창을 영상에 맞추기"
+    "fitWindowToVideo": "창을 영상에 맞추기",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "설정",
@@ -826,7 +835,11 @@
       "emptyPlugins": "재생 버튼을 제공하는 플러그인이 없습니다.",
       "decode": "디코딩 모드",
       "description": "재생 막대에 표시할 버튼을 선택하세요. 창이 좁아지면 남는 버튼이 ‘기타 컨트롤’로 이동합니다.",
-      "manage": "재생 막대 맞춤 설정"
+      "manage": "재생 막대 맞춤 설정",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "화면 구성",
@@ -893,7 +906,11 @@
       "alwaysShow": "항상 표시",
       "seconds": "초",
       "quietKeyboard": "방향키 사용 시 컨트롤 숨김 유지",
-      "quietKeyboardDescription": "좌우 키로 탐색하거나 상하 키로 음량을 조절해도 하단 컨트롤이 나타나지 않습니다"
+      "quietKeyboardDescription": "좌우 키로 탐색하거나 상하 키로 음량을 조절해도 하단 컨트롤이 나타나지 않습니다",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "파일 탐색기 미리 보기",
@@ -1190,7 +1207,17 @@
     "maximizeWindow": "창 최대화",
     "restore": "창 복원",
     "close": "창 닫기",
-    "morePlaybackControls": "기타 컨트롤"
+    "morePlaybackControls": "기타 컨트롤",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "한 줄만 입력할 수 있습니다. 붙여넣기를 취소했습니다.",

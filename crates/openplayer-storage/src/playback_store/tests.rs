@@ -267,6 +267,9 @@ fn redb_store_persists_global_and_media_playback_settings() {
             playback_speed: Some(1.25),
             video_fill: Some(true),
             time_display_mode: Some("frames".to_string()),
+            shuffle: Some(true),
+            autoplay_next: Some(true),
+            recursive_folders: Some(false),
         })
         .expect("settings should be written");
     store
@@ -293,6 +296,9 @@ fn redb_store_persists_global_and_media_playback_settings() {
     assert_eq!(settings.playback_speed, 1.25);
     assert!(settings.video_fill);
     assert_eq!(settings.time_display_mode, "frames");
+    assert!(settings.shuffle);
+    assert!(settings.autoplay_next);
+    assert!(!settings.recursive_folders);
     assert_eq!(media_settings.subtitle_track_id, Some(3));
 }
 

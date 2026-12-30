@@ -1,5 +1,6 @@
 {
   "iconNames": {
+    "autoplayNext": "Lecture automatique du suivant",
     "bookmark": "Signet",
     "camera": "Capture",
     "check": "Coche",
@@ -21,10 +22,12 @@
     "home": "Accueil",
     "info": "Infos",
     "more": "Plus",
+    "music": "Musique",
     "palette": "Palette",
     "pin": "Épingler",
     "record": "Enregistrer",
     "search": "Rechercher",
+    "shuffle": "Lecture aléatoire",
     "sparkles": "Étincelles",
     "tv": "Télévision",
     "typography": "Typographie",
@@ -708,7 +711,13 @@
     "closeWindow": "Fermer la fenêtre",
     "openNetworkStream": "Ouvrir un flux réseau",
     "mediaProperties": "Propriétés du média",
-    "fitWindowToVideo": "Ajuster la fenêtre à la vidéo"
+    "fitWindowToVideo": "Ajuster la fenêtre à la vidéo",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "Paramètres",
@@ -826,7 +835,11 @@
       "emptyPlugins": "Aucune extension ne propose de bouton de lecture.",
       "decode": "Mode de décodage",
       "description": "Choisissez les boutons de la barre de lecture. Quand la fenêtre rétrécit, les boutons en trop passent dans « Plus de commandes ».",
-      "manage": "Personnaliser la barre de lecture"
+      "manage": "Personnaliser la barre de lecture",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Apparence",
@@ -893,7 +906,11 @@
       "alwaysShow": "Toujours afficher",
       "seconds": "s",
       "quietKeyboard": "Ne pas afficher les commandes avec les touches fléchées",
-      "quietKeyboardDescription": "Les flèches gauche/droite pour naviguer et haut/bas pour le volume n’affichent pas les commandes du bas"
+      "quietKeyboardDescription": "Les flèches gauche/droite pour naviguer et haut/bas pour le volume n’affichent pas les commandes du bas",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Aperçu dans l’Explorateur",
@@ -1190,7 +1207,17 @@
     "maximizeWindow": "Agrandir la fenêtre",
     "restore": "Restaurer la fenêtre",
     "close": "Fermer la fenêtre",
-    "morePlaybackControls": "Plus de commandes"
+    "morePlaybackControls": "Plus de commandes",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Une seule ligne autorisée. Collage annulé.",

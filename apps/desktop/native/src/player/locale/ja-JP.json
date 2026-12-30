@@ -1,5 +1,6 @@
 {
   "iconNames": {
+    "autoplayNext": "自動再生（次へ）",
     "bookmark": "ブックマーク",
     "camera": "スクリーンショット",
     "check": "チェック",
@@ -21,10 +22,12 @@
     "home": "ホーム",
     "info": "情報",
     "more": "その他",
+    "music": "音楽",
     "palette": "パレット",
     "pin": "固定",
     "record": "録画",
     "search": "検索",
+    "shuffle": "シャッフル再生",
     "sparkles": "きらめき",
     "tv": "テレビ",
     "typography": "文字組み",
@@ -708,7 +711,13 @@
     "closeWindow": "ウィンドウを閉じる",
     "openNetworkStream": "ネットワークストリームを開く",
     "mediaProperties": "メディアのプロパティ",
-    "fitWindowToVideo": "ウィンドウを映像に合わせる"
+    "fitWindowToVideo": "ウィンドウを映像に合わせる",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "設定",
@@ -826,7 +835,11 @@
       "emptyPlugins": "再生ボタンを提供するプラグインはありません。",
       "decode": "デコードモード",
       "description": "再生バーに表示するボタンを選択します。ウィンドウが狭くなると、収まらないボタンは「その他の操作」に移ります。",
-      "manage": "再生バーをカスタマイズ"
+      "manage": "再生バーをカスタマイズ",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "外観",
@@ -893,7 +906,11 @@
       "alwaysShow": "常に表示",
       "seconds": "秒",
       "quietKeyboard": "矢印キーの操作時はコントロールを表示しない",
-      "quietKeyboardDescription": "左右キーのシークや上下キーの音量調整で下部の操作バーを表示しません"
+      "quietKeyboardDescription": "左右キーのシークや上下キーの音量調整で下部の操作バーを表示しません",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "エクスプローラーのプレビュー",
@@ -1190,7 +1207,17 @@
     "maximizeWindow": "ウィンドウを最大化",
     "restore": "ウィンドウを元に戻す",
     "close": "ウィンドウを閉じる",
-    "morePlaybackControls": "その他の操作"
+    "morePlaybackControls": "その他の操作",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "1 行のみ入力できます。貼り付けをキャンセルしました。",
