@@ -32,6 +32,27 @@ pub(super) struct PendingFiles {
 }
 
 impl PlayerView {
+    /// Poll for file paths handed over by a second launch so the primary
+    /// instance opens them instead of spawning another player window.
+    pub(super) fn start_pending_open_poll(&mut self, cx: &Context<Self>) {
+        let executor = cx.background_executor().clone();
+        self._pending_open_poll = Some(cx.spawn(async move |view, cx| {
+            loop {
+                executor.timer(std::time::Duration::from_millis(350)).await;
+                let paths = super::super::take_pending_open_paths();
+                if paths.is_empty() {
+                    continue;
+                }
+                let opened = view.update(cx, |view, cx| {
+                    view.open_files(FileRequest::start(paths), false, cx);
+                });
+                if opened.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
     pub(super) fn cancel_stale_files(&mut self, privacy_changed: bool) {
         if let Some(request) = &self.pending_files
             && (request.generation != self.controller.media_generation() || privacy_changed)

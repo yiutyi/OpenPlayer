@@ -1,5 +1,6 @@
 {
   "iconNames": {
+    "autoplayNext": "Reproducción automática del siguiente",
     "bookmark": "Marcador",
     "camera": "Captura",
     "check": "Marca",
@@ -21,10 +22,12 @@
     "home": "Inicio",
     "info": "Información",
     "more": "Más",
+    "music": "Música",
     "palette": "Paleta",
     "pin": "Fijar",
     "record": "Grabar",
     "search": "Buscar",
+    "shuffle": "Reproducción aleatoria",
     "sparkles": "Destellos",
     "tv": "Televisión",
     "typography": "Tipografía",
@@ -708,7 +711,13 @@
     "closeWindow": "Cerrar ventana",
     "openNetworkStream": "Abrir transmisión de red",
     "mediaProperties": "Propiedades del contenido multimedia",
-    "fitWindowToVideo": "Ajustar la ventana al vídeo"
+    "fitWindowToVideo": "Ajustar la ventana al vídeo",
+    "shuffle": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "recursiveFolders": "Include subfolders",
+    "recursiveFoldersOn": "Include subfolders (on)"
   },
   "settings": {
     "title": "Ajustes",
@@ -826,7 +835,11 @@
       "emptyPlugins": "Ningún plugin aporta botones de reproducción.",
       "decode": "Modo de decodificación",
       "description": "Elige los botones que se muestran en la barra de reproducción. Los botones adicionales pasan a Más controles cuando la ventana se estrecha.",
-      "manage": "Personalizar la barra de reproducción"
+      "manage": "Personalizar la barra de reproducción",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Apariencia",
@@ -893,7 +906,11 @@
       "alwaysShow": "Mostrar siempre",
       "seconds": "s",
       "quietKeyboard": "Mantener los controles ocultos al usar las flechas",
-      "quietKeyboardDescription": "Los saltos a izquierda/derecha y el volumen arriba/abajo no despiertan los controles inferiores"
+      "quietKeyboardDescription": "Los saltos a izquierda/derecha y el volumen arriba/abajo no despiertan los controles inferiores",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Vista previa del Explorador",
@@ -1176,7 +1193,17 @@
     "maximizeWindow": "Maximizar",
     "restore": "Restaurar",
     "close": "Cerrar",
-    "morePlaybackControls": "Más controles"
+    "morePlaybackControls": "Más controles",
+    "shuffle": "Shuffle playback",
+    "shuffleOn": "Shuffle is on (click to turn off)",
+    "shuffleOff": "Shuffle playback",
+    "autoplayNext": "Autoplay next in the current folder",
+    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
+    "autoplayNextOff": "Autoplay the next file in the current folder",
+    "theme": "Switch color theme",
+    "tvList": "TV channel list",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Solo se admite una línea. Se ha cancelado el pegado.",

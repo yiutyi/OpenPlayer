@@ -1,5 +1,6 @@
 {
   "iconNames": {
+    "autoplayNext": "自动连播下一集",
     "bookmark": "书签",
     "camera": "截图",
     "check": "勾选",
@@ -21,10 +22,12 @@
     "home": "主页",
     "info": "信息",
     "more": "更多",
+    "music": "音乐",
     "palette": "调色板",
     "pin": "置顶",
     "record": "录像",
     "search": "搜索",
+    "shuffle": "随机播放",
     "sparkles": "星光",
     "tv": "电视",
     "typography": "文字排版",
@@ -708,7 +711,13 @@
     "closeWindow": "关闭窗口",
     "openNetworkStream": "打开网络流",
     "mediaProperties": "媒体属性",
-    "fitWindowToVideo": "窗口适配视频"
+    "fitWindowToVideo": "窗口适配视频",
+    "shuffle": "随机播放",
+    "autoplayNext": "自动连播当前文件夹",
+    "theme": "切换主题配色",
+    "tvList": "电视列表",
+    "recursiveFolders": "包含子目录",
+    "recursiveFoldersOn": "包含子目录（开）"
   },
   "settings": {
     "title": "设置",
@@ -826,7 +835,11 @@
       "emptyPlugins": "暂无插件提供播放栏按钮。",
       "decode": "解码方式",
       "description": "选择播放栏上显示的按钮。窗口变窄时，放不下的按钮会移入「更多播放控件」。",
-      "manage": "自定义播放栏"
+      "manage": "自定义播放栏",
+      "order": "按钮顺序",
+      "orderDescription": "用箭头调整播放栏按钮的前后顺序；播放键固定在左右两组之间。",
+      "moveEarlier": "前移",
+      "moveLater": "后移"
     },
     "appearance": {
       "title": "外观",
@@ -893,7 +906,11 @@
       "alwaysShow": "始终显示",
       "seconds": "秒",
       "quietKeyboard": "方向键操作时不弹出播放栏",
-      "quietKeyboardDescription": "左右调进度、上下调音量时不唤醒底部控件"
+      "quietKeyboardDescription": "左右调进度、上下调音量时不唤醒底部控件",
+      "recursiveFolders": "包含子目录",
+      "recursiveFoldersDescription": "随机播放和当前目录顺序连播时，同时扫描当前媒体所在目录的子目录。",
+      "allowMultipleInstances": "允许多开",
+      "allowMultipleInstancesDescription": "默认只运行一个播放器：再次启动会把已打开的窗口带到前台并在其中打开文件。开启此项后可以同时打开多个独立的播放器窗口，下次启动生效。"
     },
     "shellPreview": {
       "title": "资源管理器预览",
@@ -1176,7 +1193,17 @@
     "maximizeWindow": "最大化窗口",
     "restore": "还原窗口",
     "close": "关闭窗口",
-    "morePlaybackControls": "更多播放控件"
+    "morePlaybackControls": "更多播放控件",
+    "shuffle": "随机播放",
+    "shuffleOn": "随机播放已开启（点击关闭）",
+    "shuffleOff": "随机播放",
+    "autoplayNext": "自动连播当前文件夹",
+    "autoplayNextOn": "当前文件夹自动连播已开启（点击关闭）",
+    "autoplayNextOff": "自动连播当前文件夹的下一个文件",
+    "theme": "切换主题配色",
+    "tvList": "电视列表",
+    "pinWindow": "窗口置顶",
+    "unpinWindow": "取消窗口置顶"
   },
   "textInput": {
     "singleLine": "仅支持单行，未粘贴",

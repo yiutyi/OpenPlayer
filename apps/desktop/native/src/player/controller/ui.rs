@@ -20,16 +20,17 @@ use super::preferences::HIGH_PRECISION_COLOR;
 use super::{
     Controller,
     preferences::{
-        ACCENT, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY, DEFAULT_TRANSPORT_OPACITY,
-        FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO, LANGUAGE,
-        LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
-        PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, TIMELINE_PREVIEW, TITLEBAR_OPACITY,
-        TRANSPORT_OPACITY, default_chords,
+        ACCENT, ALLOW_MULTIPLE_INSTANCES, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY,
+        DEFAULT_TRANSPORT_OPACITY, FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO,
+        LANGUAGE, LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
+        PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, THEME, TIMELINE_PREVIEW,
+        TITLEBAR_OPACITY, TRANSPORT_OPACITY, default_chords,
     },
 };
 use crate::player::{
     interaction::{MouseBindings, hide_delay},
     locale,
+    theme::BUILT_IN_THEMES,
     toolbar::{NativePlaybackControl, PlaybackToolbarLayout},
     ui_state::{
         ContextMenu, LabeledId, LoopMode, MediaPanel, MenuItem, MenuPosition, NamedItem, Shortcut,
@@ -179,6 +180,9 @@ impl Controller {
         self.ui.incognito = stored.get(INCOGNITO).is_some_and(|value| value == "true");
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         self.media_access.restore(&stored);
+        self.ui.allow_multiple_instances = stored
+            .get(ALLOW_MULTIPLE_INSTANCES)
+            .is_some_and(|value| value == "true");
         self.ui.mouse = MouseBindings::load(stored.get(MOUSE));
         self.ui.hide_delay =
             hide_delay(stored.get(HIDE_DELAY).and_then(|s| s.parse().ok())).unwrap_or(3);
@@ -280,10 +284,19 @@ impl Controller {
         .map(str::to_owned)
         .into();
         self.ui.themes = catalog::builtins().into();
+        let has_choice = stored.contains_key(APPEARANCE);
         self.ui.choice = stored
             .get(APPEARANCE)
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        // Migrate the pre-3.8 custom `themeId` preference when no upstream
+        // theme choice has been saved yet.
+        if !has_choice
+            && let Some(id) = stored.get(THEME)
+            && self.ui.themes.iter().any(|theme| theme.id == *id)
+        {
+            self.ui.choice.selected = id.clone();
+        }
         self.refresh_appearance();
     }
 
@@ -305,7 +318,7 @@ impl Controller {
                     .into(),
             })
             .collect();
-        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2.]
+        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2., 3.]
             .map(|value| Speed {
                 value,
                 label: format!("{value}x"),
@@ -377,7 +390,17 @@ impl Controller {
             return;
         };
         self.ui.theme_id = Some(active.id.clone());
-        let mut tokens = catalog::tokens(self.ui.preview_theme.as_ref().unwrap_or(&active.bundle));
+        let mut tokens = match self.ui.preview_theme.as_ref() {
+            Some(preview) => catalog::tokens(preview),
+            None => match BUILT_IN_THEMES.iter().find(|theme| theme.id == active.id) {
+                Some(theme) => theme
+                    .tokens
+                    .iter()
+                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                    .collect(),
+                None => catalog::tokens(&active.bundle),
+            },
+        };
         if self.ui.preview_theme.is_none() {
             for (flag, key) in self
                 .ui
@@ -423,6 +446,32 @@ impl Controller {
         self.refresh_appearance();
         self.schedule_settings();
         Ok(())
+    }
+
+    /// Cycle through the available themes in list order (custom toolbar
+    /// `Theme` button / context menu action).
+    fn cycle_theme(&mut self) -> Result<()> {
+        let ids: Vec<String> = self
+            .ui
+            .themes
+            .iter()
+            .filter(|theme| {
+                theme.bundle.theme.kind != openplayer_plugin_sdk::theme::ThemeKind::Icons
+            })
+            .map(|theme| theme.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let current = self
+            .ui
+            .theme_id
+            .as_deref()
+            .and_then(|id| ids.iter().position(|item| item == id))
+            .map_or(0, |index| (index + 1) % ids.len());
+        let mut choice = self.ui.choice.clone();
+        choice.selected = ids[current].clone();
+        self.change_theme(choice)
     }
 
     fn set_accent(&mut self, color: Option<&str>) -> Result<()> {
@@ -773,6 +822,37 @@ impl Controller {
                 self.preferences.set(PLUGIN_PLAYBACK_CONTROLS, None);
                 self.schedule_settings();
             }
+            "toggleShuffle" => {
+                self.playback.shuffle = !self.playback.shuffle;
+                self.ui.shuffle = self.playback.shuffle;
+                self.pending_settings.shuffle = Some(self.playback.shuffle);
+                self.refresh_queue();
+                self.schedule_settings();
+            }
+            "toggleAutoplayNext" => {
+                self.playback.autoplay_next = !self.playback.autoplay_next;
+                self.ui.autoplay_next = self.playback.autoplay_next;
+                self.pending_settings.autoplay_next = Some(self.playback.autoplay_next);
+                self.schedule_settings();
+            }
+            "toggleRecursiveFolders" => {
+                self.playback.recursive_folders = !self.playback.recursive_folders;
+                self.ui.recursive_folders = self.playback.recursive_folders;
+                self.pending_settings.recursive_folders = Some(self.playback.recursive_folders);
+                self.refresh_queue();
+                self.schedule_settings();
+            }
+            "recursiveFolders" => {
+                if let Some(enabled) = value.as_bool() {
+                    self.playback.recursive_folders = enabled;
+                    self.ui.recursive_folders = enabled;
+                    self.pending_settings.recursive_folders = Some(enabled);
+                    self.refresh_queue();
+                    self.schedule_settings();
+                }
+            }
+            "openTvList" => self.open_tv_list()?,
+            "cycleTheme" => self.cycle_theme()?,
             "theme" => {
                 let id = value.as_str().ok_or_else(|| anyhow!("Missing theme ID"))?;
                 let mut choice = self.ui.choice.clone();
@@ -845,7 +925,7 @@ impl Controller {
                     self.schedule_settings();
                 }
             }
-            "incognito" | "quietKeyboard" | "timelinePreview" => {
+            "incognito" | "quietKeyboard" | "timelinePreview" | "allowMultipleInstances" => {
                 if let Some(enabled) = value.as_bool() {
                     let key = if kind == "incognito" {
                         self.ui.incognito = enabled;
@@ -858,6 +938,9 @@ impl Controller {
                     } else if kind == "timelinePreview" {
                         self.ui.timeline_preview = enabled;
                         TIMELINE_PREVIEW
+                    } else if kind == "allowMultipleInstances" {
+                        self.ui.allow_multiple_instances = enabled;
+                        ALLOW_MULTIPLE_INSTANCES
                     } else {
                         self.ui.quiet_keyboard = enabled;
                         QUIET_KEYBOARD
