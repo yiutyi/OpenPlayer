@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "自動連播下一集",
     "bookmark": "書籤",
     "camera": "截圖",
     "check": "勾選",
@@ -27,7 +26,6 @@
     "pin": "置頂",
     "record": "錄影",
     "search": "搜尋",
-    "shuffle": "隨機播放",
     "sparkles": "星光",
     "tv": "電視",
     "typography": "文字排版",
@@ -425,6 +423,7 @@
     "storage": "儲存外掛偏好",
     "export": "匯出本機媒體片段",
     "openStream": "開啟網路流",
+    "playerCommand": "控制播放器：隨機播放、自動連播、切換主題",
     "capture": "截圖和錄製媒體",
     "subtitleStyle": "調整字幕樣式",
     "frameGeneration": "開啟插幀設定",
@@ -711,13 +710,7 @@
     "closeWindow": "關閉視窗",
     "openNetworkStream": "開啟網路流",
     "mediaProperties": "媒體屬性",
-    "fitWindowToVideo": "視窗適配影片",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "視窗適配影片"
   },
   "settings": {
     "title": "設定",
@@ -1194,14 +1187,6 @@
     "restore": "還原視窗",
     "close": "關閉視窗",
     "morePlaybackControls": "更多播放控制元件",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

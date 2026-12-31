@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "다음 자동 재생",
     "bookmark": "북마크",
     "camera": "스크린샷",
     "check": "체크",
@@ -27,7 +26,6 @@
     "pin": "고정",
     "record": "녹화",
     "search": "검색",
-    "shuffle": "무작위 재생",
     "sparkles": "반짝임",
     "tv": "TV",
     "typography": "글꼴",
@@ -425,6 +423,7 @@
     "storage": "플러그인 설정 저장",
     "export": "로컬 미디어 일부 내보내기",
     "openStream": "스트림 열기",
+    "playerCommand": "플레이어 제어: 셔플, 다음 자동 재생, 테마 전환",
     "capture": "미디어 캡처 및 녹화",
     "subtitleStyle": "자막 스타일 변경",
     "frameGeneration": "프레임 생성 설정 열기",
@@ -711,13 +710,7 @@
     "closeWindow": "창 닫기",
     "openNetworkStream": "네트워크 스트림 열기",
     "mediaProperties": "미디어 속성",
-    "fitWindowToVideo": "창을 영상에 맞추기",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "창을 영상에 맞추기"
   },
   "settings": {
     "title": "설정",
@@ -1194,14 +1187,6 @@
     "restore": "창 복원",
     "close": "창 닫기",
     "morePlaybackControls": "기타 컨트롤",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

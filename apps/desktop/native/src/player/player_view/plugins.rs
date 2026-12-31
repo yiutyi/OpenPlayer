@@ -513,6 +513,21 @@ impl PlayerView {
                 self.send("closeSettings", Value::Null, cx);
                 self.send("openNetworkStream", Value::Null, cx);
             }
+            HostAction::OpenStream { url } => {
+                self.send("submitStream", Value::String(url), cx);
+            }
+            HostAction::PlayerCommand { action } => {
+                // OpenPlayer-custom: a fixed allowlist keeps declarative
+                // plugins away from destructive or unlisted player commands.
+                let command: &'static str = match action.as_str() {
+                    "toggleShuffle" => "toggleShuffle",
+                    "toggleAutoplayNext" => "toggleAutoplayNext",
+                    "toggleRecursiveFolders" => "toggleRecursiveFolders",
+                    "cycleTheme" => "cycleTheme",
+                    _ => anyhow::bail!("Unsupported player command: {action}"),
+                };
+                self.send(command, Value::Null, cx);
+            }
             HostAction::SetSubtitleScale { scale } => {
                 self.controller
                     .set_subtitle_style(SubtitleStyleSetting::Scale { value: scale })?;

@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "自動再生（次へ）",
     "bookmark": "ブックマーク",
     "camera": "スクリーンショット",
     "check": "チェック",
@@ -27,7 +26,6 @@
     "pin": "固定",
     "record": "録画",
     "search": "検索",
-    "shuffle": "シャッフル再生",
     "sparkles": "きらめき",
     "tv": "テレビ",
     "typography": "文字組み",
@@ -425,6 +423,7 @@
     "storage": "プラグイン設定を保存",
     "export": "ローカルメディアの一部を書き出す",
     "openStream": "ストリームを開く",
+    "playerCommand": "プレイヤーを操作：シャッフル、自動次曲、テーマ切替",
     "capture": "メディアをキャプチャ・録画",
     "subtitleStyle": "字幕スタイルを変更",
     "frameGeneration": "フレーム生成設定を開く",
@@ -711,13 +710,7 @@
     "closeWindow": "ウィンドウを閉じる",
     "openNetworkStream": "ネットワークストリームを開く",
     "mediaProperties": "メディアのプロパティ",
-    "fitWindowToVideo": "ウィンドウを映像に合わせる",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "ウィンドウを映像に合わせる"
   },
   "settings": {
     "title": "設定",
@@ -1194,14 +1187,6 @@
     "restore": "ウィンドウを元に戻す",
     "close": "ウィンドウを閉じる",
     "morePlaybackControls": "その他の操作",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

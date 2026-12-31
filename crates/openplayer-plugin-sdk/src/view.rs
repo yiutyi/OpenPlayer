@@ -774,11 +774,8 @@ impl ViewResponse {
             }
             Some(ViewCommand::PlayStream { url }) => {
                 require(Permission::OpenStream)?;
-                if url.len() > 4096
-                    || url.chars().any(char::is_control)
-                    || !(url.starts_with("https://") || url.starts_with("http://"))
-                {
-                    return Err("expected HTTP(S) stream".into());
+                if !crate::manifest::stream_url(url) {
+                    return Err("expected a stream URL (http, https, rtp or udp)".into());
                 }
             }
             Some(ViewCommand::Sessions { command }) => {

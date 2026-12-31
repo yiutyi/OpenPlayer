@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "Autoplay next",
     "bookmark": "Bookmark",
     "camera": "Screenshot",
     "check": "Check",
@@ -27,7 +26,6 @@
     "pin": "Pin",
     "record": "Record",
     "search": "Search",
-    "shuffle": "Shuffle",
     "sparkles": "Sparkles",
     "tv": "TV",
     "typography": "Typography",
@@ -425,6 +423,7 @@
     "storage": "Save plugin preferences",
     "export": "Export local media excerpts",
     "openStream": "Open streams",
+    "playerCommand": "Control the player: shuffle, autoplay next and theme cycle",
     "capture": "Capture and record media",
     "subtitleStyle": "Style subtitles",
     "frameGeneration": "Open frame generation settings",
@@ -711,13 +710,7 @@
     "closeWindow": "Close Window",
     "openNetworkStream": "Open Network Stream",
     "mediaProperties": "Media properties",
-    "fitWindowToVideo": "Fit Window to Video",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Fit Window to Video"
   },
   "settings": {
     "title": "Settings",
@@ -1194,14 +1187,6 @@
     "restore": "Restore window",
     "close": "Close window",
     "morePlaybackControls": "More playback controls",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

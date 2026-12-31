@@ -668,6 +668,7 @@ pub(super) fn permission_label(permission: Permission) -> &'static str {
         Permission::ClipboardWrite => "plugins.clipboardWrite",
         Permission::Export => "plugins.export",
         Permission::OpenStream => "plugins.openStream",
+        Permission::PlayerCommand => "plugins.playerCommand",
         Permission::MediaList => "plugins.mediaList",
         Permission::FrameRead => "plugins.frameRead",
         Permission::Capture => "plugins.capture",

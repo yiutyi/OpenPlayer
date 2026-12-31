@@ -31,7 +31,6 @@ mod subtitle_style;
 mod theme;
 mod toolbar;
 mod transport;
-mod tv_channels;
 mod ui_state;
 #[cfg(unix)]
 mod unix_window;

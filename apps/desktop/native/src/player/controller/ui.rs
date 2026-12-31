@@ -30,7 +30,6 @@ use super::{
 use crate::player::{
     interaction::{MouseBindings, hide_delay},
     locale,
-    theme::BUILT_IN_THEMES,
     toolbar::{NativePlaybackControl, PlaybackToolbarLayout},
     ui_state::{
         ContextMenu, LabeledId, LoopMode, MediaPanel, MenuItem, MenuPosition, NamedItem, Shortcut,
@@ -361,6 +360,20 @@ impl Controller {
         let mut themes = catalog::builtins();
         themes.extend(installed);
         self.ui.themes = themes.into();
+        // OpenPlayer-custom: colour palettes moved into theme plugins. Accept
+        // a saved legacy short ID such as "dracula" for "<prefix>.dracula".
+        let selected = self.ui.choice.selected.clone();
+        if !selected.contains('.')
+            && !self.ui.themes.iter().any(|theme| theme.id == selected)
+            && let Some(id) = self
+                .ui
+                .themes
+                .iter()
+                .find(|theme| theme.id.ends_with(&format!(".{selected}")))
+                .map(|theme| theme.id.clone())
+        {
+            self.ui.choice.selected = id;
+        }
         self.refresh_appearance();
     }
 
@@ -390,17 +403,7 @@ impl Controller {
             return;
         };
         self.ui.theme_id = Some(active.id.clone());
-        let mut tokens = match self.ui.preview_theme.as_ref() {
-            Some(preview) => catalog::tokens(preview),
-            None => match BUILT_IN_THEMES.iter().find(|theme| theme.id == active.id) {
-                Some(theme) => theme
-                    .tokens
-                    .iter()
-                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-                    .collect(),
-                None => catalog::tokens(&active.bundle),
-            },
-        };
+        let mut tokens = catalog::tokens(self.ui.preview_theme.as_ref().unwrap_or(&active.bundle));
         if self.ui.preview_theme.is_none() {
             for (flag, key) in self
                 .ui
@@ -851,7 +854,6 @@ impl Controller {
                     self.schedule_settings();
                 }
             }
-            "openTvList" => self.open_tv_list()?,
             "cycleTheme" => self.cycle_theme()?,
             "theme" => {
                 let id = value.as_str().ok_or_else(|| anyhow!("Missing theme ID"))?;

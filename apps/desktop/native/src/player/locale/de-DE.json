@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "Nächstes automatisch abspielen",
     "bookmark": "Lesezeichen",
     "camera": "Screenshot",
     "check": "Häkchen",
@@ -27,7 +26,6 @@
     "pin": "Anheften",
     "record": "Aufnahme",
     "search": "Suchen",
-    "shuffle": "Zufallswiedergabe",
     "sparkles": "Funkeln",
     "tv": "Fernseher",
     "typography": "Typografie",
@@ -425,6 +423,7 @@
     "storage": "Plugin-Einstellungen speichern",
     "export": "Lokale Medienausschnitte exportieren",
     "openStream": "Streams öffnen",
+    "playerCommand": "Player steuern: Zufall, automatische Wiedergabe und Design",
     "capture": "Medien erfassen und aufnehmen",
     "subtitleStyle": "Untertitel gestalten",
     "frameGeneration": "Einstellungen für Frame-Generierung öffnen",
@@ -711,13 +710,7 @@
     "closeWindow": "Fenster schließen",
     "openNetworkStream": "Netzwerkstream öffnen",
     "mediaProperties": "Medieneigenschaften",
-    "fitWindowToVideo": "Fenster an Video anpassen",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Fenster an Video anpassen"
   },
   "settings": {
     "title": "Einstellungen",
@@ -1194,14 +1187,6 @@
     "restore": "Fenster wiederherstellen",
     "close": "Fenster schließen",
     "morePlaybackControls": "Weitere Steuerelemente",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

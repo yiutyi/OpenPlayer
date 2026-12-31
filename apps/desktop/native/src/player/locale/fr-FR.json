@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "Lecture automatique du suivant",
     "bookmark": "Signet",
     "camera": "Capture",
     "check": "Coche",
@@ -27,7 +26,6 @@
     "pin": "Épingler",
     "record": "Enregistrer",
     "search": "Rechercher",
-    "shuffle": "Lecture aléatoire",
     "sparkles": "Étincelles",
     "tv": "Télévision",
     "typography": "Typographie",
@@ -425,6 +423,7 @@
     "storage": "Enregistrer les préférences de l’extension",
     "export": "Exporter des extraits de médias locaux",
     "openStream": "Ouvrir des flux",
+    "playerCommand": "Contrôler le lecteur : aléatoire, lecture automatique et thème",
     "capture": "Capturer et enregistrer des médias",
     "subtitleStyle": "Modifier le style des sous-titres",
     "frameGeneration": "Ouvrir les paramètres de génération d’images",
@@ -711,13 +710,7 @@
     "closeWindow": "Fermer la fenêtre",
     "openNetworkStream": "Ouvrir un flux réseau",
     "mediaProperties": "Propriétés du média",
-    "fitWindowToVideo": "Ajuster la fenêtre à la vidéo",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Ajuster la fenêtre à la vidéo"
   },
   "settings": {
     "title": "Paramètres",
@@ -1194,14 +1187,6 @@
     "restore": "Restaurer la fenêtre",
     "close": "Fermer la fenêtre",
     "morePlaybackControls": "Plus de commandes",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

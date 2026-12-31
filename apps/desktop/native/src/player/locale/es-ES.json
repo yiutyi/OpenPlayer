@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "Reproducción automática del siguiente",
     "bookmark": "Marcador",
     "camera": "Captura",
     "check": "Marca",
@@ -27,7 +26,6 @@
     "pin": "Fijar",
     "record": "Grabar",
     "search": "Buscar",
-    "shuffle": "Reproducción aleatoria",
     "sparkles": "Destellos",
     "tv": "Televisión",
     "typography": "Tipografía",
@@ -425,6 +423,7 @@
     "storage": "Guardar preferencias del plugin",
     "export": "Exportar fragmentos de contenido multimedia local",
     "openStream": "Abrir transmisiones",
+    "playerCommand": "Controlar el reproductor: aleatorio, reproducción automática y tema",
     "capture": "Capturar y grabar contenido multimedia",
     "subtitleStyle": "Dar estilo a los subtítulos",
     "frameGeneration": "Abrir los ajustes de generación de fotogramas",
@@ -711,13 +710,7 @@
     "closeWindow": "Cerrar ventana",
     "openNetworkStream": "Abrir transmisión de red",
     "mediaProperties": "Propiedades del contenido multimedia",
-    "fitWindowToVideo": "Ajustar la ventana al vídeo",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Ajustar la ventana al vídeo"
   },
   "settings": {
     "title": "Ajustes",
@@ -1194,14 +1187,6 @@
     "restore": "Restaurar",
     "close": "Cerrar",
     "morePlaybackControls": "Más controles",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

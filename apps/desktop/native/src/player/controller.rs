@@ -1645,34 +1645,6 @@ impl Controller {
         Ok(())
     }
 
-    /// Replace the queue with the built-in IPTV channel list and open the
-    /// playlist panel so a channel can be picked with one click. Playback
-    /// continues uninterrupted until a channel is chosen.
-    fn open_tv_list(&mut self) -> Result<()> {
-        let entries: Vec<Media> = super::tv_channels::TV_CHANNELS
-            .iter()
-            .map(|(name, url)| Media::stream((*url).to_owned(), (*name).to_owned()))
-            .collect();
-        let current_source = self
-            .current
-            .as_ref()
-            .filter(|media| media.network)
-            .map(|media| media.source.clone());
-        self.queue = PlaybackQueue::new(entries);
-        if let Some(index) = current_source.and_then(|source| {
-            self.queue
-                .entries()
-                .iter()
-                .position(|media| media.network && media.source == source)
-        }) {
-            self.queue.select(index);
-        }
-        self.private_queue |= self.ui.incognito;
-        self.refresh_queue_items();
-        self.ui.playlist = true;
-        Ok(())
-    }
-
     fn open_stream(&mut self, address: &str) -> Result<()> {
         let (source, name) = network_stream(address).map_err(anyhow::Error::msg)?;
         self.replace_queue(vec![Media::stream(source.clone(), name.clone())], false)?;
