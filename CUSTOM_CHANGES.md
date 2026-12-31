@@ -284,5 +284,5 @@ Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple S
 - 注：`app\_backup` 目录在本次会话期间再次被外部清空（早前恢复的 4.0.0 自定义版与旧日志一并消失，原因未明），已重建并放入上述备份；`OpenPlayer-custom-backup` 中的全分支 bundle 也再次消失，已随本次文档提交重建。
 
 ### 5. 推送与备份
-- GitHub：fork `yiutyi/OpenPlayer` 默认分支切换为 `upgrade-4.1.0`，远端 HEAD = `f71b2a3`（完整重放历史）；`upgrade-4.0.0` 保留在 `0f6c76b`。`git push` 首次因 schannel 握手/空响应失败，改用 GitHub REST 创建分支后重试成功。
+- GitHub：fork `yiutyi/OpenPlayer` 默认分支切换为 `upgrade-4.1.0`，远端已同步完整重放历史（`a7751f5` 上游 4.1.0 → 6 个重放提交 → 文档提交）；`upgrade-4.0.0` 保留在 `0f6c76b`。`git push` 首次因 schannel 握手/空响应失败，改用 GitHub REST 创建分支后重试成功。
 - 备份：`OpenPlayer-custom-upgrade-4.1.0-full-2026-12-31.zip`（171.2 MB，内含 exe 校验一致）、`-src-2026-12-31.zip`（33.6 MB）、`OpenPlayer-custom-all-branches-2026-12-31.bundle`（16.7 MB，含 `upgrade-4.1.0` 与 `upgrade-4.0.0`），`README.txt` 已更新。
