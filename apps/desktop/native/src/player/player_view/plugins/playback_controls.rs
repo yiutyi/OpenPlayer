@@ -50,7 +50,10 @@ fn direct_action(plugin: &PluginManifest) -> Option<&Action> {
     let action = actions.next()?;
     (actions.next().is_none()
         && (action.command.panel().is_some()
-            || matches!(action.command, HostAction::OpenView { .. })))
+            || matches!(
+                action.command,
+                HostAction::OpenView { .. } | HostAction::PlayerCommand { .. }
+            )))
     .then_some(action)
 }
 

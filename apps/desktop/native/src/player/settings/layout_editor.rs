@@ -807,10 +807,6 @@ mod tests {
             Group::Bar(ControlPosition::AfterPlay),
             &[
                 "toggleLoop",
-                "toggleShuffle",
-                "toggleAutoplayNext",
-                "cycleTheme",
-                "openTvList",
                 "toggleMute",
                 "toggleSpeed",
                 "toggleDecode",

@@ -1,7 +1,11 @@
-//! Built-in IPTV channel list (RTP multicast streams) shown by the TV list
-//! button in the playback toolbar and the player context menu.
+//! Built-in IPTV channel list (83 RTP multicast streams) as an OpenPlayer plugin.
+//! Clicking a channel asks the host to open its stream URL.
+use openplayer_plugin_sdk::{
+    Component as C, NativePage, PageItem, PageLayout, PlaybackContext, ViewCommand, ViewEvent,
+    ViewRequest, ViewResponse, export_plugin, export_view,
+};
 
-pub(super) const TV_CHANNELS: &[(&str, &str)] = &[
+const CHANNELS: &[(&str, &str)] = &[
     ("4K超清影视", "rtp://225.1.1.156:5002"),
     ("4k搜狐", "rtp://225.1.2.190:5002"),
     ("CHC动作电影", "rtp://225.1.1.215:5002"),
@@ -86,3 +90,49 @@ pub(super) const TV_CHANNELS: &[(&str, &str)] = &[
     ("CCTV指南", "rtp://225.1.2.167:5002"),
     ("CCTV足球", "rtp://225.1.2.168:5002"),
 ];
+
+fn invoke(index: u32, _: PlaybackContext) -> Option<u32> {
+    (index == 0).then_some(0)
+}
+
+fn render(request: ViewRequest) -> ViewResponse {
+    let chinese = request.language().starts_with("zh");
+    let mut response = ViewResponse::default();
+    let items = CHANNELS
+        .iter()
+        .enumerate()
+        .map(|(index, (name, url))| PageItem {
+            id: format!("ch-{index}"),
+            title: (*name).to_owned(),
+            detail: (*url).to_owned(),
+            image: None,
+            page: None,
+            progress: 0,
+            badge: String::new(),
+            play: None,
+        })
+        .collect();
+    response.components.push(C::Page {
+        page: NativePage {
+            page: "channels".into(),
+            title: if chinese { "电视频道" } else { "TV Channels" }.into(),
+            layout: PageLayout::List {},
+            offset: 0,
+            total: CHANNELS.len() as u32,
+            items,
+        },
+    });
+    if let ViewEvent::Click { id } = &request.event
+        && let Some(url) = id
+            .strip_prefix("ch-")
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| CHANNELS.get(index))
+            .map(|(_, url)| *url)
+    {
+        response.command = Some(ViewCommand::PlayStream { url: url.to_owned() });
+    }
+    response
+}
+
+export_plugin!(invoke);
+export_view!(render);

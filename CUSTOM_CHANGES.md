@@ -209,3 +209,43 @@
   - 「媒体安全 → 本地媒体权限」显示「完全访问」及警示文字，下拉可选「沙盒（推荐）/ 完全访问」；选择沙盒后显示「当前为完全访问，重启后恢复沙盒。」并写入 `sandbox-v1`；
   - 部署目录 `app\openPlayer` 以真实用户配置启动（原 3.10.5 配置与历史），成功播放 `test_tone.wav`（00:11 / 00:20），原有主题与窄窗口布局保留。
 - 此前已确认默认沙盒下的失败在官方 4.0.0 exe 上同样复现（`0xC0000022`）。
+
+
+## 七、插件化重构（2026-12-31）
+
+按用户选定的「2+1 组合」：fork 增加通用插件宿主能力（2），并把 30 套主题、83 频道电视列表与 4 个自定义播放栏按钮改为插件包（1），宿主不再长期背着这些界面定制；**本节取代第一节第 2、3 小节以及工具栏/菜单/主题图标相关的内置实现**（随机、自动连播、目录递归连播、历史回退等播放核心逻辑仍在宿主）。
+
+### 1. 插件 SDK 与宿主动作
+- `crates/openplayer-plugin-sdk/src/manifest.rs`
+  - `Permission` 新增 `playerCommand`；`HostAction` 新增：
+    - `OpenStream { url }`（权限 `openStream`）：`stream_url()` 校验长度 ≤ 4096、无控制字符、前缀为 `rtp://` / `udp://` / `http://` / `https://`；
+    - `PlayerCommand { action }`（权限 `playerCommand`）：动作名 1–64 个 ASCII 字母数字或 `-`。
+  - 权限映射：`OpenStreamDialog | OpenStream` → `OpenStream`，`PlayerCommand` → `PlayerCommand`；新增 2 项清单校验单元测试。
+- `crates/openplayer-plugin-sdk/src/view.rs`：`ViewCommand::PlayStream` 改用 `stream_url()`，因此 Wasm 插件视图可直接播放 `rtp://` / `udp://` 流（原仅 HTTP(S)）。
+- 宿主派发：
+  - `apps/desktop/native/src/player/player_view/plugins.rs`：`apply_plugin_action` 新增 `OpenStream{url}` → `submitStream`；`PlayerCommand{action}` 经固定白名单转为播放器命令：`toggleShuffle`、`toggleAutoplayNext`、`toggleRecursiveFolders`、`cycleTheme`，其余报错；
+  - `.../plugins/playback_controls.rs`：单动作的 `PlayerCommand` 插件（以及 `OpenView`）可作 `direct_action` 直接点击，不进二级菜单；
+  - `.../plugins/views.rs`：Wasm `ViewCommand::PlayStream` 使用同一 `stream_url` 校验；
+  - `.../plugins/settings.rs` + 9 个 locale：新增 `plugins.playerCommand` 权限说明文案；删除旧宿主按钮专用键（`controls.shuffle*`/`autoplayNext*`/`theme`/`tvList`、`contextMenu` 的 5 个自定义项、`iconNames` 的 `shuffle`/`autoplayNext` 等）。
+
+### 2. 宿主精简（迁出到插件）
+- 删除 `apps/desktop/native/src/player/theme/palettes.rs`（30 套配色，已导出到 `custom-plugins/palettes.json`）与 `apps/desktop/native/src/player/tv_channels.rs`（83 个 RTP 频道，已移入 `custom-plugins/tv`），移除 `theme.rs` / `mod.rs` 中的模块引用。
+- `controller.rs` 删除 `open_tv_list`；`controller/ui.rs` 删除 `openTvList` 命令与 `BUILT_IN_THEMES` 分支（`refresh_appearance` 回到上游 `catalog::tokens(&active.bundle)`）；`replace_themes` 增加旧短主题 id 迁移：保存的 `dracula` 等无点 id 会自动匹配 `*.dracula`。
+- `toolbar.rs`：`NativePlaybackControl` 15 → 上游 11 项（`Shuffle`/`AutoplayNext`/`Theme`/`Tv` 移除，改由插件按钮提供）；`inline_on_compact` 保留 `Previous|Next` 调整；`toolbar.rs` 测试补充 `Next` 时间轴断言。
+- `menu.rs`、`theme/catalog.rs`、`theme/native-icon-paths.json` 恢复上游（移除 `palette`/`shuffle`/`autoplayNext`/`tv` 4 个自定义字形）；`settings/layout_editor.rs` 只保留窄窗预览 `previous/next` 调整；`controller/tests.rs` 移除 5 个自定义菜单项断言，保留随机/自动连播/历史回退测试。
+- 仍保留在宿主的自定义：播放核心（随机、自动连播、目录递归展开、历史回退、3.0x 倍速）、单实例与多开开关、标题栏置顶、音乐封面叠加与波形固定高度、Windows 默认完全访问、`recursiveFolders`/`allowMultipleInstances` 设置开关、市场瞬时失败重试、`build.rs` 跨平台 windres。
+
+### 3. 自定义插件包（`custom-plugins/`）
+- `build.py` 一键生成 34 个包到 `custom-plugins/dist/`（`python build.py`，无需编译；`tv` 需先 `cargo build --release --target wasm32-unknown-unknown`）：
+  - `org.openplayer.custom.shuffle` / `.autoplay` / `.theme`：纯清单插件，`permissions: ["playerCommand"]`，单动作 `playerCommand`，`playbackControl { icon: "plugin", defaultVisible: true }`；
+  - `org.openplayer.custom.tv`：Wasm 插件（`runtime: "wasm"`，权限 `nativeView`, `openStream`），点击按钮打开侧栏视图列出 83 个频道，点击频道经 `ViewCommand::PlayStream` 播放；
+  - `org.openplayer.custom.theme.<旧id>` ×30：静态主题包（`runtime: "theme"`，`minimumHostVersion: 3.7.0`），`theme.json` 的 `colors` 由 `palettes.json` 生成（`rgba()` 已转 `#RRGGBBAA`）。
+- 图标为 24×24 描边路径，按宿主 `valid_icon_path` 规则在命令字母与数字之间加空格。
+- 插件启用键：`nativePluginEnablement` 的键不是纯插件 id，而是 `Package::identity` 生成的 approval key `<id>@<sha256(manifest.to_json() + "\0" + module [+ sha256(skill)])>`；写入纯 id 不会生效。`custom-plugins/README.md` 与部署目录 `offline-plugins/custom/说明.txt` 均已说明。
+
+### 4. 构建、测试与验证
+- 构建：`cargo build --release -p openplayer-desktop`，0 warnings（日志 `logs/build400_plugins2.log`）；本轮 `rust-setup` 工具链目录已被清理，gpui D3D11 着色器通过 `GPUI_SHADERS_DIR=target/release/build/gpui-fast-d3d11/<hash>/out` 复用上次成功构建生成的 32 个 `.cso`，无需 `fxc.exe` 重新编译。
+- 产物：`target/release/openplayer-desktop.exe`，102,733,144 字节，SHA-256 `282cac8ebdd9087758e2a9e590ad0027591937d5ab4d50265ad2f5c9f3ae239b`。
+- 单元测试：SDK `cargo test --release -p openplayer-plugin-sdk --lib` 24 passed（含新增 2 项）；宿主 `cargo test --release -p openplayer-desktop --lib` 按模块过滤运行：`toolbar::` 6 passed、`theme::catalog::` 2 passed、`settings::layout_editor::` 2 passed、`access::` 3 passed、`playback_controls::` 3 passed、`controller::tests::` 21 passed / 4 failed（4 项为既有沙盒本地播放测试 `failed to fill whole buffer`，与第六节记录一致，与本次改动无关）。
+- 插件装载：测试 profile `dev.openplayer.gpui-smoke-op400p` 与真实 profile `dev.openplayer.app` 均安装 34 个包；`PluginRegistry::load` 无任何诊断，51 个 approval key（真实 profile：原 17 个官方插件 + 34 个自定义）全部启用；4 个按钮包清单核对 `playbackControl` 与动作命令正确。
+- 实机界面：本轮测试期间 Windows 会话被锁屏（`LockApp.exe` 运行中、桌面输入不可达，18:17 起），**播放栏 4 个新按钮的肉眼/点击验证未在锁屏期间完成**；已部署到 `app\openPlayer` 与真实 profile，解锁启动即可确认（如异常再排查）。

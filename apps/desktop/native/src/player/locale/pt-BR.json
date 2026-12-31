@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "Reproduzir próximo automaticamente",
     "bookmark": "Favorito",
     "camera": "Captura",
     "check": "Marca",
@@ -27,7 +26,6 @@
     "pin": "Fixar",
     "record": "Gravar",
     "search": "Pesquisar",
-    "shuffle": "Reprodução aleatória",
     "sparkles": "Brilhos",
     "tv": "TV",
     "typography": "Tipografia",
@@ -425,6 +423,7 @@
     "storage": "Salvar preferências do plugin",
     "export": "Exportar trechos de mídias locais",
     "openStream": "Abrir transmissões",
+    "playerCommand": "Controlar o player: aleatório, reprodução automática e tema",
     "capture": "Capturar e gravar mídia",
     "subtitleStyle": "Formatar legendas",
     "frameGeneration": "Abrir configurações de geração de quadros",
@@ -711,13 +710,7 @@
     "closeWindow": "Fechar janela",
     "openNetworkStream": "Abrir transmissão de rede",
     "mediaProperties": "Propriedades da mídia",
-    "fitWindowToVideo": "Ajustar janela ao vídeo",
-    "shuffle": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
-    "recursiveFolders": "Include subfolders",
-    "recursiveFoldersOn": "Include subfolders (on)"
+    "fitWindowToVideo": "Ajustar janela ao vídeo"
   },
   "settings": {
     "title": "Configurações",
@@ -1208,14 +1201,6 @@
     "restore": "Restaurar janela",
     "close": "Fechar janela",
     "morePlaybackControls": "Mais controles de reprodução",
-    "shuffle": "Shuffle playback",
-    "shuffleOn": "Shuffle is on (click to turn off)",
-    "shuffleOff": "Shuffle playback",
-    "autoplayNext": "Autoplay next in the current folder",
-    "autoplayNextOn": "Autoplay next in the current folder is on (click to turn off)",
-    "autoplayNextOff": "Autoplay the next file in the current folder",
-    "theme": "Switch color theme",
-    "tvList": "TV channel list",
     "pinWindow": "Keep window on top",
     "unpinWindow": "Stop keeping window on top"
   },

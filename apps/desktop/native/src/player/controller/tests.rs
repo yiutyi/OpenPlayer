@@ -1156,11 +1156,6 @@ fn context_menu_is_compact_configurable_and_independent_of_playback_bar() -> Res
         [
             "openMedia",
             "openNetworkStream",
-            "toggleShuffle",
-            "toggleAutoplayNext",
-            "cycleTheme",
-            "toggleRecursiveFolders",
-            "openTvList",
             "togglePlaylist",
             "toggleFullscreen",
             "toggleAlwaysOnTop",
@@ -1175,11 +1170,6 @@ fn context_menu_is_compact_configurable_and_independent_of_playback_bar() -> Res
         [
             "openMedia",
             "openNetworkStream",
-            "toggleShuffle",
-            "toggleAutoplayNext",
-            "cycleTheme",
-            "toggleRecursiveFolders",
-            "openTvList",
             "togglePlaylist",
             "openFileLocation",
             "mediaProperties",
@@ -1210,16 +1200,7 @@ fn context_menu_is_compact_configurable_and_independent_of_playback_bar() -> Res
     c.ui.playing = true;
     assert_eq!(
         menu(&mut c)?,
-        [
-            "togglePlayback",
-            "toggleShuffle",
-            "toggleAutoplayNext",
-            "cycleTheme",
-            "toggleRecursiveFolders",
-            "openTvList",
-            "toggleAlwaysOnTop",
-            "openSettings"
-        ]
+        ["togglePlayback", "toggleAlwaysOnTop", "openSettings"]
     );
     assert_eq!(
         c.ui.context.as_ref().unwrap().items[0].icon.as_deref(),

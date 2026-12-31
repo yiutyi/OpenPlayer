@@ -1,6 +1,5 @@
 {
   "iconNames": {
-    "autoplayNext": "自动连播下一集",
     "bookmark": "书签",
     "camera": "截图",
     "check": "勾选",
@@ -27,7 +26,6 @@
     "pin": "置顶",
     "record": "录像",
     "search": "搜索",
-    "shuffle": "随机播放",
     "sparkles": "星光",
     "tv": "电视",
     "typography": "文字排版",
@@ -425,6 +423,7 @@
     "storage": "保存插件偏好",
     "export": "导出本地媒体片段",
     "openStream": "打开网络流",
+    "playerCommand": "控制播放器：随机播放、自动连播、切换主题",
     "capture": "截图和录制媒体",
     "subtitleStyle": "调整字幕样式",
     "frameGeneration": "打开插帧设置",
@@ -711,13 +710,7 @@
     "closeWindow": "关闭窗口",
     "openNetworkStream": "打开网络流",
     "mediaProperties": "媒体属性",
-    "fitWindowToVideo": "窗口适配视频",
-    "shuffle": "随机播放",
-    "autoplayNext": "自动连播当前文件夹",
-    "theme": "切换主题配色",
-    "tvList": "电视列表",
-    "recursiveFolders": "包含子目录",
-    "recursiveFoldersOn": "包含子目录（开）"
+    "fitWindowToVideo": "窗口适配视频"
   },
   "settings": {
     "title": "设置",
@@ -1208,14 +1201,6 @@
     "restore": "还原窗口",
     "close": "关闭窗口",
     "morePlaybackControls": "更多播放控件",
-    "shuffle": "随机播放",
-    "shuffleOn": "随机播放已开启（点击关闭）",
-    "shuffleOff": "随机播放",
-    "autoplayNext": "自动连播当前文件夹",
-    "autoplayNextOn": "当前文件夹自动连播已开启（点击关闭）",
-    "autoplayNextOff": "自动连播当前文件夹的下一个文件",
-    "theme": "切换主题配色",
-    "tvList": "电视列表",
     "pinWindow": "窗口置顶",
     "unpinWindow": "取消窗口置顶"
   },

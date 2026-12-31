@@ -53,7 +53,7 @@ impl Choice {
 }
 
 pub(in crate::player) fn builtins() -> Vec<Theme> {
-    let mut themes: Vec<Theme> = [
+    [
         (DARK, "Studio Dark", Appearance::Dark),
         (LIGHT, "Studio Light", Appearance::Light),
     ]
@@ -64,34 +64,7 @@ pub(in crate::player) fn builtins() -> Vec<Theme> {
         bundle.theme.license = "GPL-3.0-only".to_string();
         Theme::new(id, name, Arc::new(bundle))
     })
-    .collect();
-    // Custom built-in colour palettes (see `theme::palettes`). Their tokens
-    // are injected in `Controller::refresh_appearance`.
-    for palette in super::BUILT_IN_THEMES {
-        if themes.iter().any(|theme| theme.id == palette.id) {
-            continue;
-        }
-        let mut bundle = ThemeBundle::default();
-        bundle.theme.appearance = if matches!(
-            palette.id,
-            "github-light"
-                | "light"
-                | "visual-studio-light"
-                | "soft-era"
-                | "paper"
-                | "tomorrow-day"
-                | "eye-protection"
-                | "kuroir"
-                | "xcode"
-        ) {
-            Appearance::Light
-        } else {
-            Appearance::Dark
-        };
-        bundle.theme.license = "GPL-3.0-only".to_string();
-        themes.push(Theme::new(palette.id, palette.name, Arc::new(bundle)));
-    }
-    themes
+    .collect()
 }
 
 impl Theme {

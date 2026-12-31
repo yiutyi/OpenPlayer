@@ -753,7 +753,10 @@ impl PlayerView {
                     .spawn(async move { Ok(serde_json::to_string(&input.lines()?)?) })
             }
             ViewCommand::PlayStream { url } => {
-                network::http_url(&url)?;
+                ensure!(
+                    openplayer_plugin_sdk::stream_url(&url),
+                    "Invalid stream URL"
+                );
                 self.send("submitStream", serde_json::Value::String(url), cx);
                 return Ok(());
             }

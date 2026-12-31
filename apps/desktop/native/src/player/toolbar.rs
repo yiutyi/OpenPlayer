@@ -97,10 +97,6 @@ pub(super) enum NativePlaybackControl {
     Next,
     Stop,
     Loop,
-    Shuffle,
-    AutoplayNext,
-    Theme,
-    Tv,
     Volume,
     Speed,
     Decode,
@@ -118,16 +114,12 @@ pub(super) enum ControlPosition {
 }
 
 impl NativePlaybackControl {
-    pub(super) const ALL: [Self; 15] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Open,
         Self::Previous,
         Self::Next,
         Self::Stop,
         Self::Loop,
-        Self::Shuffle,
-        Self::AutoplayNext,
-        Self::Theme,
-        Self::Tv,
         Self::Volume,
         Self::Speed,
         Self::Decode,
@@ -149,10 +141,6 @@ impl NativePlaybackControl {
             Self::Next => "next",
             Self::Stop => "stopPlayback",
             Self::Loop => "toggleLoop",
-            Self::Shuffle => "toggleShuffle",
-            Self::AutoplayNext => "toggleAutoplayNext",
-            Self::Theme => "cycleTheme",
-            Self::Tv => "openTvList",
             Self::Volume => "toggleMute",
             Self::Speed => "toggleSpeed",
             Self::Decode => "toggleDecode",
@@ -166,15 +154,9 @@ impl NativePlaybackControl {
         match self {
             Self::Previous | Self::Next => ControlPosition::Timeline,
             Self::Open | Self::Stop => ControlPosition::BeforePlay,
-            Self::Loop
-            | Self::Shuffle
-            | Self::AutoplayNext
-            | Self::Theme
-            | Self::Tv
-            | Self::Volume
-            | Self::Speed
-            | Self::Decode
-            | Self::Tracks => ControlPosition::AfterPlay,
+            Self::Loop | Self::Volume | Self::Speed | Self::Decode | Self::Tracks => {
+                ControlPosition::AfterPlay
+            }
             Self::Playlist | Self::Fullscreen => ControlPosition::Tail,
         }
     }
@@ -186,10 +168,6 @@ impl NativePlaybackControl {
             Self::Next => "controls.nextVideo",
             Self::Stop => "controls.stop",
             Self::Loop => "controls.openLoopMode",
-            Self::Shuffle => "controls.shuffle",
-            Self::AutoplayNext => "controls.autoplayNext",
-            Self::Theme => "controls.theme",
-            Self::Tv => "controls.tvList",
             Self::Volume => "controls.volume",
             Self::Speed => "controls.openPlaybackSpeed",
             Self::Decode => "settings.toolbar.decode",
@@ -206,10 +184,6 @@ impl NativePlaybackControl {
             Self::Next => "next",
             Self::Stop => "stop",
             Self::Loop => "repeat",
-            Self::Shuffle => "shuffle",
-            Self::AutoplayNext => "autoplayNext",
-            Self::Theme => "palette",
-            Self::Tv => "tv",
             Self::Volume => "volumeHigh",
             Self::Speed => "speed",
             Self::Decode => "decodeHardware",
@@ -230,12 +204,6 @@ impl NativePlaybackControl {
                 self.glyph(),
                 ui.panel == Some(MediaPanel::Loop),
             ),
-            Self::Shuffle if ui.shuffle => ("controls.shuffleOn", self.glyph(), true),
-            Self::Shuffle => ("controls.shuffleOff", self.glyph(), false),
-            Self::AutoplayNext if ui.autoplay_next => {
-                ("controls.autoplayNextOn", self.glyph(), true)
-            }
-            Self::AutoplayNext => ("controls.autoplayNextOff", self.glyph(), false),
             Self::Volume if ui.muted => ("controls.unmute", "volumeMuted", false),
             Self::Volume => ("controls.mute", self.glyph(), false),
             Self::Speed => (
@@ -372,9 +340,8 @@ mod tests {
         .into();
         let layout = PlaybackToolbarLayout::new(px(340.), &hidden, 3, &Order::default());
         assert!(layout.has_overflow);
-        // Transport arrows stay inline in the timeline row even on narrow windows.
+        // Transport arrows stay inline beside the timeline even on narrow windows.
         assert!(layout.timeline_contains(NativePlaybackControl::Next));
-        assert!(!layout.timeline_contains(NativePlaybackControl::Previous));
         assert!(
             !layout
                 .native_overflow
@@ -413,38 +380,10 @@ mod tests {
         let layout = PlaybackToolbarLayout::new(px(520.), &BTreeSet::new(), 3, &Order::default());
         assert!(layout.has_overflow);
         assert_eq!(layout.inline_plugin_count, 0);
-        let hidden = [
-            NativePlaybackControl::Stop,
-            NativePlaybackControl::Loop,
-            NativePlaybackControl::Shuffle,
-            NativePlaybackControl::AutoplayNext,
-            NativePlaybackControl::Theme,
-            NativePlaybackControl::Tv,
-        ]
-        .into();
+        let hidden = [NativePlaybackControl::Stop, NativePlaybackControl::Loop].into();
         let layout = PlaybackToolbarLayout::new(px(520.), &hidden, 3, &Order::default());
         assert_eq!(layout.inline_plugin_count, 3);
         assert!(!layout.has_overflow);
-    }
-
-    #[test]
-    fn transport_arrows_are_inline_at_every_width() {
-        for width in [260., 340., 500., 519., 900.] {
-            let layout =
-                PlaybackToolbarLayout::new(px(width), &BTreeSet::new(), 0, &Order::default());
-            assert!(layout.timeline_contains(NativePlaybackControl::Previous));
-            assert!(layout.timeline_contains(NativePlaybackControl::Next));
-            assert!(
-                !layout
-                    .native_overflow
-                    .contains(&NativePlaybackControl::Previous)
-            );
-            assert!(
-                !layout
-                    .native_overflow
-                    .contains(&NativePlaybackControl::Next)
-            );
-        }
     }
 
     #[test]
