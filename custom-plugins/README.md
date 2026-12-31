@@ -1,6 +1,6 @@
 # OpenPlayer-custom plugins
 
-OpenPlayer 4.0.0 魔改版把原先直接改宿主的界面功能搬进了插件：
+OpenPlayer 4.0.0 / 4.1.0 魔改版把原先直接改宿主的界面功能搬进了插件：
 
 | 包 | 作用 | 宿主动作 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ OpenPlayer 4.0.0 魔改版把原先直接改宿主的界面功能搬进了插件
 | `custom-tv.opplugin` | 播放栏「电视频道」按钮：Wasm 侧栏列出 83 个 RTP 组播频道，点击即播放 | `openView` + `ViewCommand::PlayStream`（rtp://） |
 | `theme-*.opplugin`（30 个） | 30 套内置配色主题（GitHub Light、Dracula、Tokyo Night…） | 静态主题包（`runtime: "theme"`） |
 
-这些包只依赖本 fork 的 OpenPlayer 4.0.0 新增插件能力：
+这些包只依赖本 fork 自 OpenPlayer 4.0.0 起新增、4.1.0 继续保留的插件能力：
 
 - `HostAction::PlayerCommand { action }`，权限 `playerCommand`；宿主只允许
   `toggleShuffle`、`toggleAutoplayNext`、`toggleRecursiveFolders`、`cycleTheme`。
@@ -45,3 +45,8 @@ python build.py
 （见 `crates/openplayer-plugin-runtime/src/lib.rs` 的 `Package::identity`），
 包内容一变键就变，旧键随之失效。主题包安装后在「设置 → 外观」出现；旧的内置主题
 id（如 `dracula`）启动时会被自动映射到 `org.openplayer.custom.theme.dracula`。
+
+4.1.0 基线说明：上游 4.1.0 未改动 `crates/openplayer-plugin-sdk` 与
+`crates/openplayer-plugin-runtime`（插件目录里只有 `plugins/capture.rs` 与
+`plugins/studio.rs` 两处小改），因此现有 34 个包与已写入的 approval key 在
+4.1.0 版宿主上原样可用，无需重新生成或重新安装。

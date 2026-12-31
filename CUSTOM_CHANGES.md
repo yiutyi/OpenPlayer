@@ -251,3 +251,34 @@
 - 单元测试：SDK `cargo test --release -p openplayer-plugin-sdk --lib` 24 passed（含新增 2 项）；宿主 `cargo test --release -p openplayer-desktop --lib` 按模块过滤运行：`toolbar::` 6 passed、`theme::catalog::` 2 passed、`settings::layout_editor::` 2 passed、`access::` 3 passed、`playback_controls::` 3 passed、`controller::tests::` 21 passed / 4 failed（4 项为既有沙盒本地播放测试 `failed to fill whole buffer`，与第六节记录一致，与本次改动无关）。
 - 插件装载：测试 profile `dev.openplayer.gpui-smoke-op400p` 与真实 profile `dev.openplayer.app` 均安装 34 个包；`PluginRegistry::load` 无任何诊断，51 个 approval key（真实 profile：原 17 个官方插件 + 34 个自定义）全部启用；4 个按钮包清单核对 `playbackControl` 与动作命令正确。
 - 实机界面：本轮测试期间 Windows 会话被锁屏（`LockApp.exe` 运行中、桌面输入不可达，18:17 起），**播放栏 4 个新按钮的肉眼/点击验证未在锁屏期间完成**；已部署到 `app\openPlayer` 与真实 profile，解锁启动即可确认（如异常再排查）。
+
+## 八、迁移到 v4.1.0 基线（2026-12-31）
+
+用户指出插件化应基于当时最新的上游 v4.1.0；于是从上游 `v4.1.0` 另开分支 `upgrade-4.1.0`（保留 `upgrade-4.0.0` 作回退），把 4.0.0 以来的 6 个自定义提交整体重放到 4.1.0。
+
+### 1. 分支与提交
+- 上游：`a7751f5` OpenPlayer v4.1.0（本地标签 `refs/tags/up410`；与 v4.0.0 的 tree 差异 100 个文件）。
+- `upgrade-4.1.0` 重放后的提交（相对 `a7751f5` 共 79 个文件，+2521 / -95）：
+  - `41d5456` Custom modifications on 4.0.0（34 个文件；唯一冲突 `apps/desktop/native/build.rs`：保留 4.1.0 的 macOS arm64 `apple.m` 构建段，同时保留本 fork 按目标 OS 判断以支持跨平台 windres）
+  - `d77c4be` Re-apply market retry fix on 4.0.0 and restore custom change log
+  - `492a533` Default Windows local media access to full access
+  - `2f653a1` Document OpenPlayer-custom 4.0.0 upgrade and full-access default
+  - `bf5d5bb` Move custom themes, TV channels and toolbar buttons into plugins（插件化重构，零冲突）
+  - `6d711ed` Document the 4.0.0 pluginization refactor
+- 冲突检查：逐个核对 `refs/tags/up400..refs/tags/up410` 与本地改动的 15 个重叠文件（`build.rs`、`controller.rs`、`controller/tests.rs`、`controller/ui.rs`、`mod.rs`、`player_view.rs`、9 个 locale），并确认没有把 4.1.0 上游改动误回退为 4.0.0 版本（无此类文件）。9 个 locale 均为有效 JSON，相对 4.1.0 只新增 12 个自定义键、未改动或删除上游键。
+- 4.1.0 上游对插件系统本身几乎零改动：`openplayer-plugin-sdk` 与 `openplayer-plugin-runtime` 无变化，`plugins/` 下只有 `capture.rs`、`studio.rs` 小改；因此 `PlayerCommand` / `OpenStream` 扩展、34 个自定义包与真实配置中 51 个 approval key 均原样沿用（`list_keys` 复核 51 键、34 个自定义插件目录、0 诊断）。
+
+### 2. 4.1.0 带来的上游改进
+Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple Silicon 隔离播放加速、媒体浏览器搜索/封面、AI 字幕跟随、录制修复、Ctrl+Shift+P 性能面板等（详见上游 v4.1.0 release notes）。本 fork 的宿主自定义、SDK 扩展、插件包、35 个离线插件文件全部保留。
+
+### 3. 构建环境修复与编译
+- 4.1.0 改动触发 `windows-sys` 等依赖重编，而之前缺失的 `rust-setup` 工具链使构建暴露两个问题：`embed-resource` 找不到 `windres`（`NotAttempted("windres")`），以及 `windows_x86_64_gnu` 导入库生成需要 `dlltool`（`program not found`）。
+- 处理：重新下载 `w64devkit-x64-2.12.1.7z.exe`（GitHub 直连较慢，改用 gh-proxy 分段并行下载）解压到 `C://Users//ralf//Downloads//toolchain//devkit//w64devkit`，把其 `bin` 加入 `PATH`；该版本只带 `libgcc.a` 而无 `libgcc_eh.a`，用其 `ar.exe` 建了一个空的 `lib/gcc/x86_64-w64-mingw32/16.2.0/libgcc_eh.a` 以满足 rustc 的 `-lgcc_eh`。着色器仍复用 `GPUI_SHADERS_DIR=target/release/build/gpui-fast-d3d11/5fc783242eb469b0/out` 的 32 个 `.cso`。
+- 编译：`cargo build --release -p openplayer-desktop`，EXIT=0，0 warnings（`logs/build410.log`）；产物 `target/release/openplayer-desktop.exe`，102,736,436 字节，SHA-256 `6286fbdd644b93f01961237abbb05d4c752c8b47a6f53201d4c0db388594a157`，版本 4.1.0。
+
+### 4. 测试与验证
+- SDK：`cargo test --release -p openplayer-plugin-sdk --lib` 24 passed。
+- 宿主：`toolbar::` 6 passed、`theme::catalog::` 2 passed、`settings::layout_editor::` 2 passed、`access::` 3 passed、`playback_controls::` 3 passed、`controller::tests::` 22 passed / 4 failed（4 项既有沙盒本地播放测试，`failed to fill whole buffer`，与 4.0.0 时一致，与本次改动无关）。注意运行宿主机测试需把 `vendor/native/mpv/windows-x64` 加入 `PATH`，否则测试 exe 以 `0xc0000135 STATUS_DLL_NOT_FOUND` 退出。
+- 实机：测试 profile `op400p` 启动 4.1.0 exe，主进程 + worker 正常驻留，日志显示 D3D11 适配器与 swap chain 已附着、默认完全访问生效；Windows 桌面仍处于锁屏（`LockApp.exe`），PrintWindow 只能取到旧缓存帧，无法做界面点击/目视验证，解锁后启动部署版确认。
+- 部署：原 4.0.0 插件化版 exe（SHA-256 `282cac8e…239b`）备份于 `app\_backup\2026-12-31\openplayer-desktop-4.0.0-pluginized.exe`；新 exe 部署到 `app\openPlayer\openplayer-desktop.exe` 与仓库 `dist\openplayer-desktop.exe`；`offline-plugins\custom\`（34 包 + 说明）原样保留。真实配置 `openplayer-settings.redb` 无需改动（approval key 不变）。
+- 注：`app\_backup` 目录在本次会话期间再次被外部清空（早前恢复的 4.0.0 自定义版与旧日志一并消失，原因未明），已重建并放入上述备份；`OpenPlayer-custom-backup` 中的全分支 bundle 也再次消失，已随本次文档提交重建。
