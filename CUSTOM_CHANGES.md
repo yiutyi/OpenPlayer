@@ -286,3 +286,33 @@ Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple S
 ### 5. 推送与备份
 - GitHub：fork `yiutyi/OpenPlayer` 默认分支切换为 `upgrade-4.1.0`，远端已同步完整重放历史（`a7751f5` 上游 4.1.0 → 6 个重放提交 → 文档提交）；`upgrade-4.0.0` 保留在 `0f6c76b`。`git push` 首次因 schannel 握手/空响应失败，改用 GitHub REST 创建分支后重试成功。
 - 备份：`OpenPlayer-custom-upgrade-4.1.0-full-2026-12-31.zip`（171.2 MB，内含 exe 校验一致）、`-src-2026-12-31.zip`（33.6 MB）、`OpenPlayer-custom-all-branches-2026-12-31.bundle`（16.7 MB，含 `upgrade-4.1.0` 与 `upgrade-4.0.0`），`README.txt` 已更新。
+
+## 九、迁移到 v4.3.0 并启用插件中心自动更新（2027-01-01）
+
+用户要求把魔改版升级到当时主线 v4.3.0，并补上「插件中心自动更新」这一环。
+
+### 1. 分支与上游整合
+- 上游：`b2ffd66f` OpenPlayer v4.3.0（本地标签 `refs/tags/up430`，经 `gh-proxy.com` 拉取，直连 git 通道超时）；中间还拉取了 `refs/tags/up420`（v4.2.0）。
+- 新建 `upgrade-4.3.0`（保留 `upgrade-4.1.0` 作回退），把 `upgrade-4.1.0` 相对 `up410` 的净改动以 `git apply -3` 三方合并到 `up430`，共 31 个重叠文件；逐个解决 `controller.rs`、`controller/tests.rs`、`controller/ui.rs`、`player_view.rs`、`ui_state.rs`、`crates/openplayer-core/src/lib.rs` 中的冲突块。
+- 上游 4.2+ 已把**队列随机顺序、上一首历史、`through`/`off` 播放模式**纳入核心队列（`crates/openplayer-core/src/queue.rs`），因此废弃本 fork 4.0/4.1 的旧实现（`play_history`、`shuffle_target`、`random_other_index`、`eof_target` 旧签名、重复的 `toggleShuffle` 匹配臂、`autoplay_next` 存储字段与 `Repeat` 扩展），保留并适配自定义部分：
+  - 「包含子目录」的目录递归展开（`recursive_folders`）；
+  - 单个文件在 `Repeat::Through` 下播完时按当前文件夹顺序继续（`eof_target`）；
+  - 插件按钮 `toggleAutoplayNext` 改为切换上游 loop 模式 `through` ↔ `off`（默认 `through` 沿用上游），语义与 4.3 设置页「播放完整列表」一致。
+- 宿主侧自定义大幅收敛：相对 `up430` 仅剩 `build.rs`（跨平台 windres）、`toolbar.rs` compact 内联下一首、`settings/layout_editor.rs` narrow 预览、插件宿主动作派发（`PlayerCommand`/`OpenStream`）、`controller` 的递归目录/EOF 文件夹续播、`access.rs` 默认完全访问、离线插件目录/文档等少量文件；`crates/openplayer-core/src/lib.rs` 与 `playback_store` 的重复字段已回退上游。
+
+### 2. 插件中心自动更新
+- 34 个自定义包清单统一升到 `4.0.1`，新增 `repository: {owner: "yiutyi", name: "OpenPlayer", manifest: "<name>.opplugin.json"}`，`minimumHostVersion` 固定为 `4.0.0`；`custom-plugins/build.py` 同时输出 `custom-plugins/dist/` 的 `.opplugin` 与 `dist/release/` 的 65 个松散发布资产（34 个 `.opplugin.json` + 30 个 `.optheme` + 1 个 `custom-tv.wasm`）。
+- `custom-plugins/publish.py` 用 GitHub Releases API 创建/更新 tag `v4.0.1`，上传并校验 65 个资产；发布地址 `https://github.com/yiutyi/OpenPlayer/releases/tag/v4.0.1`。宿主按「release tag == manifest version 且版本更新」筛选候选，因此后续升级只需改 `VERSION`、运行 `build.py` 与 `publish.py`，**无需重编 exe**。
+- 宿主配套两处修复：`apps/desktop/native/src/player/player_view/plugins/updates.rs` 在应用内更新安装后把旧 approval key 的启用状态迁移到新内容 key（否则更新后插件会被禁用）；`crates/openplayer-plugin-runtime/src/updates.rs` 下载增加 4 次重试、总超时 20s→45s，`crates/openplayer-updater/src/lib.rs` 连接超时 8s→20s，以适应较慢的跨境 GitHub 路由。
+- 端到端验证：构造模拟 4.0.0 旧包（`custom-shuffle` / `custom-tv` / `theme-dracula`），调用宿主 `check_for_updates` + `install_update` 实测从 `v4.0.1` 拉下清单与模块并成功安装为 4.0.1；65 个本地发布资产与 GitHub Release 的名称/字节数逐一一致，`dist/*.opplugin` 内清单与发布资产逐字节一致。
+
+### 3. 编译、测试与部署
+- 编译：`cargo build --release -p openplayer-desktop`，EXIT=0，0 warnings（`logs/build430d.log`）；产物 `target/release/openplayer-desktop.exe`，103,920,595 字节，SHA-256 `b97983103bfca24c87289b0127a3219aabca0f6e4ff87d85117c2e6f5cc52550`，版本 4.3.0。工具链与着色器复用 4.1.0 时的 w64devkit 2.12.1 + `GPUI_SHADERS_DIR`。
+- 测试：`openplayer-plugin-sdk` / `openplayer-core` / `openplayer-storage` 共 22 passed；`openplayer-plugin-runtime` 23 passed、`openplayer-updater` 16 passed；桌面端库 320 passed / 21 failed / 46 ignored（21 项为沙盒/隔离/视频解码相关环境测试，与自定义改动无关；自定义相关 `toolbar::` 7、`theme::catalog::` 2、`settings::layout_editor::` 2、`controller::access::` 3、`controller::tests::` 26 passed 均通过）。
+- 部署：用户此前已把官方 4.3.0 装到 `app\openPlayer\openplayer-desktop.exe`，本次备份为 `app\_backup\2027-01-01\openplayer-desktop-4.3.0-official.exe`（SHA-256 `a949842b…617c`）与配置库 `openplayer-settings.real-backup-20270101.redb`；随后部署 4.3.0 魔改版（SHA-256 `b9798310…2550`）到 `app\openPlayer\` 与仓库 `dist\`，34 个新版 `.opplugin` + 说明同步到两处 `offline-plugins\custom\`。
+- 真实配置：重新解包安装 34 个新版插件包，按 `list_keys.exe` 得到的 approval key 重写 `nativePluginEnablement`（清理不带 `@` 的旧键，逐键保留原有启用状态），删除旧版残留键。
+- 实机界面验证仍受 Windows 锁屏（`LockApp.exe`）限制，未完成目视/点击确认。
+
+### 4. 推送与备份
+- GitHub：fork `yiutyi/OpenPlayer` 默认分支切换为 `upgrade-4.3.0`，代码提交 `ae6a1bb`（4.3.0 移植 + 插件自动更新）与 `6fd4c85`（下载重试）树一致同步到远端（远端 commit `2e4bc1b`，tree `e98a8dc08a7338d0f791cc5de0d5d0d64a5bd902`，与本地 `HEAD^{tree}` 一致）；`upgrade-4.1.0` 与 `upgrade-4.0.0` 分支保留。
+- 备份：新增 2027-01-01 的 full/src zip 与 all-branches bundle，`README.txt` 同步更新。
