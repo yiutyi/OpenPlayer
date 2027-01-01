@@ -23,7 +23,7 @@ const RELEASE_PAGE_SIZE: usize = 50;
 const RELEASE_LIST_LIMIT: usize = 4 * 1024 * 1024;
 const CHECKSUM_LIMIT: usize = 1024;
 const STORED_UPDATE_LIMIT: usize = 2 * (MAX_MANIFEST + super::MAX_SERVICE + MAX_SKILL) + 1024;
-const NETWORK_TIMEOUT: Duration = Duration::from_secs(20);
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Deserialize)]
 struct Release {
@@ -360,11 +360,26 @@ fn download(
                 tag,
                 &asset.name,
             ]);
-        let response = client
-            .get(url)
-            .timeout(remaining_time(deadline)?)
-            .send()
-            .with_context(|| format!("Download plugin file {}", asset.name))?;
+        // Slow or unstable routes to github.com often drop the first TLS
+        // handshake; retry the request while the overall deadline allows it.
+        let mut attempt = 0;
+        let response = loop {
+            attempt += 1;
+            match client
+                .get(url.clone())
+                .timeout(remaining_time(deadline)?)
+                .send()
+            {
+                Ok(response) => break response,
+                Err(_) if attempt < 4 && remaining_time(deadline).is_ok() => {
+                    std::thread::sleep(Duration::from_millis(700));
+                }
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("Download plugin file {}", asset.name));
+                }
+            }
+        };
         let body = openplayer_updater::small_body_with_progress(response, limit, |n| {
             if let Some(p) = progress {
                 p.advance(n);
