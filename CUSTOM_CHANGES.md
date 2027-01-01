@@ -311,7 +311,7 @@ Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple S
 - 测试：`openplayer-plugin-sdk` / `openplayer-core` / `openplayer-storage` 共 22 passed；`openplayer-plugin-runtime` 23 passed、`openplayer-updater` 16 passed；桌面端库 320 passed / 21 failed / 46 ignored（21 项为沙盒/隔离/视频解码相关环境测试，与自定义改动无关；自定义相关 `toolbar::` 7、`theme::catalog::` 2、`settings::layout_editor::` 2、`controller::access::` 3、`controller::tests::` 26 passed 均通过）。
 - 部署：用户此前已把官方 4.3.0 装到 `app\openPlayer\openplayer-desktop.exe`，本次备份为 `app\_backup\2027-01-01\openplayer-desktop-4.3.0-official.exe`（SHA-256 `a949842b…617c`）与配置库 `openplayer-settings.real-backup-20270101.redb`；随后部署 4.3.0 魔改版（SHA-256 `b9798310…2550`）到 `app\openPlayer\` 与仓库 `dist\`，34 个新版 `.opplugin` + 说明同步到两处 `offline-plugins\custom\`。
 - 真实配置：重新解包安装 34 个新版插件包，按 `list_keys.exe` 得到的 approval key 重写 `nativePluginEnablement`（清理不带 `@` 的旧键，逐键保留原有启用状态），删除旧版残留键。
-- 实机界面验证仍受 Windows 锁屏（`LockApp.exe`）限制，未完成目视/点击确认。
+- 实机界面验证（桌面解锁后完成）：启动部署版 `app\openPlayer\openplayer-desktop.exe`，打开 `test_tone.wav` 后播放栏出现 4 个自定义插件按钮（自动连播、随机、切换主题、电视频道）；点击「切换主题」背景色立即由 `(27,22,38)` 变为 `(9,19,35)`；点击「随机」左侧上游 shuffle 图标状态随之改变；点击「自动连播」宿主派发通过且按钮响应正常；点击「电视频道」打开侧栏列出 83 个 `rtp://` 频道，点击「4K超清影视」(`rtp://225.1.1.156:5002`) 成功播放组播视频画面。插件中心在线更新已另用模拟 4.0.0 旧包端到端验证。
 
 ### 4. 推送与备份
 - GitHub：fork `yiutyi/OpenPlayer` 默认分支切换为 `upgrade-4.3.0`，代码提交 `ae6a1bb`（4.3.0 移植 + 插件自动更新）与 `6fd4c85`（下载重试）树一致同步到远端（远端 commit `2e4bc1b`，tree `e98a8dc08a7338d0f791cc5de0d5d0d64a5bd902`，与本地 `HEAD^{tree}` 一致）；`upgrade-4.1.0` 与 `upgrade-4.0.0` 分支保留。
