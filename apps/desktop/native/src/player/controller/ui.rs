@@ -22,11 +22,11 @@ use super::preferences::{PLAYBACK_GPU, VULKAN_RENDERER, VULKAN_VIDEO};
 use super::{
     Controller,
     preferences::{
-        ACCENT, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY, DEFAULT_TRANSPORT_OPACITY,
-        FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO, LANGUAGE,
-        LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
-        PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, TIMELINE_PREVIEW, TITLEBAR_OPACITY,
-        TRANSPORT_OPACITY, default_chords,
+        ACCENT, ALLOW_MULTIPLE_INSTANCES, DEFAULT_CHORDS, DEFAULT_TITLEBAR_OPACITY,
+        DEFAULT_TRANSPORT_OPACITY, FAVORITE_DIRECTORIES, FAVORITE_MEDIA, HIDE_DELAY, INCOGNITO,
+        LANGUAGE, LAST_MEDIA_DIRECTORY, MEDIA_BROWSER_OPTIONS, MOUSE, NATIVE_PLAYBACK_CONTROLS,
+        PLUGIN_PLAYBACK_CONTROLS, QUIET_KEYBOARD, SHORTCUTS, THEME, TIMELINE_PREVIEW,
+        TITLEBAR_OPACITY, TRANSPORT_OPACITY, default_chords,
     },
 };
 use crate::player::{
@@ -181,6 +181,9 @@ impl Controller {
         self.ui.incognito = stored.get(INCOGNITO).is_some_and(|value| value == "true");
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         self.media_access.restore(&stored);
+        self.ui.allow_multiple_instances = stored
+            .get(ALLOW_MULTIPLE_INSTANCES)
+            .is_some_and(|value| value == "true");
         self.ui.mouse = MouseBindings::load(stored.get(MOUSE));
         #[cfg(windows)]
         {
@@ -288,10 +291,19 @@ impl Controller {
         .map(str::to_owned)
         .into();
         self.ui.themes = catalog::builtins().into();
+        let has_choice = stored.contains_key(APPEARANCE);
         self.ui.choice = stored
             .get(APPEARANCE)
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or_default();
+        // Migrate the pre-3.8 custom `themeId` preference when no upstream
+        // theme choice has been saved yet.
+        if !has_choice
+            && let Some(id) = stored.get(THEME)
+            && self.ui.themes.iter().any(|theme| theme.id == *id)
+        {
+            self.ui.choice.selected = id.clone();
+        }
         self.refresh_appearance();
     }
 
@@ -313,7 +325,7 @@ impl Controller {
                     .into(),
             })
             .collect();
-        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2.]
+        self.ui.speeds = [0.5, 0.75, 1., 1.25, 1.5, 2., 3.]
             .map(|value| Speed {
                 value,
                 label: format!("{value}x"),
@@ -356,6 +368,20 @@ impl Controller {
         let mut themes = catalog::builtins();
         themes.extend(installed);
         self.ui.themes = themes.into();
+        // OpenPlayer-custom: colour palettes moved into theme plugins. Accept
+        // a saved legacy short ID such as "dracula" for "<prefix>.dracula".
+        let selected = self.ui.choice.selected.clone();
+        if !selected.contains('.')
+            && !self.ui.themes.iter().any(|theme| theme.id == selected)
+            && let Some(id) = self
+                .ui
+                .themes
+                .iter()
+                .find(|theme| theme.id.ends_with(&format!(".{selected}")))
+                .map(|theme| theme.id.clone())
+        {
+            self.ui.choice.selected = id;
+        }
         self.refresh_appearance();
     }
 
@@ -431,6 +457,32 @@ impl Controller {
         self.refresh_appearance();
         self.schedule_settings();
         Ok(())
+    }
+
+    /// Cycle through the available themes in list order (custom toolbar
+    /// `Theme` button / context menu action).
+    fn cycle_theme(&mut self) -> Result<()> {
+        let ids: Vec<String> = self
+            .ui
+            .themes
+            .iter()
+            .filter(|theme| {
+                theme.bundle.theme.kind != openplayer_plugin_sdk::theme::ThemeKind::Icons
+            })
+            .map(|theme| theme.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let current = self
+            .ui
+            .theme_id
+            .as_deref()
+            .and_then(|id| ids.iter().position(|item| item == id))
+            .map_or(0, |index| (index + 1) % ids.len());
+        let mut choice = self.ui.choice.clone();
+        choice.selected = ids[current].clone();
+        self.change_theme(choice)
     }
 
     fn set_accent(&mut self, color: Option<&str>) -> Result<()> {
@@ -826,6 +878,34 @@ impl Controller {
                 self.preferences.set(PLUGIN_PLAYBACK_CONTROLS, None);
                 self.schedule_settings();
             }
+            "toggleAutoplayNext" => {
+                // 自动连播：播完当前文件继续播列表里的下一个、到末尾停止，
+                // 对应上游 4.2+ 的「播放完整列表」(through)；再按一次回到
+                // 「仅播放当前项」(off)。
+                let mode = if self.playback.loop_mode == "through" {
+                    "off"
+                } else {
+                    "through"
+                };
+                self.action("loop", Value::String(mode.into()))?;
+            }
+            "toggleRecursiveFolders" => {
+                self.playback.recursive_folders = !self.playback.recursive_folders;
+                self.ui.recursive_folders = self.playback.recursive_folders;
+                self.pending_settings.recursive_folders = Some(self.playback.recursive_folders);
+                self.refresh_queue();
+                self.schedule_settings();
+            }
+            "recursiveFolders" => {
+                if let Some(enabled) = value.as_bool() {
+                    self.playback.recursive_folders = enabled;
+                    self.ui.recursive_folders = enabled;
+                    self.pending_settings.recursive_folders = Some(enabled);
+                    self.refresh_queue();
+                    self.schedule_settings();
+                }
+            }
+            "cycleTheme" => self.cycle_theme()?,
             "theme" => {
                 let id = value.as_str().ok_or_else(|| anyhow!("Missing theme ID"))?;
                 let mut choice = self.ui.choice.clone();
@@ -935,7 +1015,7 @@ impl Controller {
                     self.schedule_settings();
                 }
             }
-            "incognito" | "quietKeyboard" | "timelinePreview" => {
+            "incognito" | "quietKeyboard" | "timelinePreview" | "allowMultipleInstances" => {
                 if let Some(enabled) = value.as_bool() {
                     let key = if kind == "incognito" {
                         self.ui.incognito = enabled;
@@ -948,6 +1028,9 @@ impl Controller {
                     } else if kind == "timelinePreview" {
                         self.ui.timeline_preview = enabled;
                         TIMELINE_PREVIEW
+                    } else if kind == "allowMultipleInstances" {
+                        self.ui.allow_multiple_instances = enabled;
+                        ALLOW_MULTIPLE_INSTANCES
                     } else {
                         self.ui.quiet_keyboard = enabled;
                         QUIET_KEYBOARD

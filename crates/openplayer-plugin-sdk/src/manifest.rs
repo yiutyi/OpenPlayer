@@ -165,6 +165,10 @@ pub enum Permission {
     FrameRead,
     /// Write a bounded item in response to a user click. No clipboard read access.
     ClipboardWrite,
+    /// OpenPlayer-custom: run an allowlisted player command (shuffle,
+    /// autoplay-next, recursive folders, theme cycle).
+    #[serde(rename = "playerCommand")]
+    PlayerCommand,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -198,6 +202,14 @@ pub enum HostAction {
         view: crate::View,
     },
     OpenStreamDialog,
+    /// OpenPlayer-custom: open a validated stream URL directly.
+    OpenStream {
+        url: String,
+    },
+    /// OpenPlayer-custom: run an allowlisted player command without arguments.
+    PlayerCommand {
+        action: String,
+    },
     OpenPanel {
         panel: NativePanel,
     },
@@ -241,7 +253,8 @@ impl HostAction {
             Self::OpenService { .. } => Permission::Service,
             Self::OpenView { .. } => Permission::NativeView,
             Self::OpenPanel { panel } => panel.permission(),
-            Self::OpenStreamDialog => Permission::OpenStream,
+            Self::OpenStreamDialog | Self::OpenStream { .. } => Permission::OpenStream,
+            Self::PlayerCommand { .. } => Permission::PlayerCommand,
             Self::CaptureFrame { .. }
             | Self::RecordVideo { .. }
             | Self::CaptureScreenshot
@@ -277,9 +290,37 @@ impl HostAction {
                 SubtitleStyleSetting::Scale { value: *scale }.validate()
             }
             Self::SetSubtitleStyle { setting } => setting.validate(),
+            Self::OpenStream { url } => {
+                if stream_url(url) {
+                    Ok(())
+                } else {
+                    Err("expected an rtp, udp, http or https stream URL".into())
+                }
+            }
+            Self::PlayerCommand { action } => {
+                if !action.is_empty()
+                    && action.len() <= 64
+                    && action
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                {
+                    Ok(())
+                } else {
+                    Err("invalid player command name".into())
+                }
+            }
             _ => Ok(()),
         }
     }
+}
+
+/// Stream addresses accepted by stream-opening plugin actions (OpenPlayer-custom).
+pub fn stream_url(url: &str) -> bool {
+    url.len() <= 4096
+        && !url.chars().any(char::is_control)
+        && ["rtp://", "udp://", "http://", "https://"]
+            .iter()
+            .any(|prefix| url.starts_with(prefix))
 }
 
 /// Output frames per source frame for an enabled frame generation mode.
@@ -822,4 +863,62 @@ fn validate_action_references(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_command_accepts_allowlisted_names_and_rejects_junk() {
+        let command = HostAction::PlayerCommand {
+            action: "toggleShuffle".into(),
+        };
+        assert_eq!(command.permission(), Permission::PlayerCommand);
+        assert!(command.validate().is_ok());
+        assert!(
+            HostAction::PlayerCommand {
+                action: String::new()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            HostAction::PlayerCommand {
+                action: "toggle shuffle".into()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            HostAction::PlayerCommand {
+                action: "a".repeat(65)
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            HostAction::PlayerCommand {
+                action: "toggle;quit".into()
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn open_stream_accepts_rtp_and_udp_but_not_local_files() {
+        for url in [
+            "rtp://239.1.1.1:5002",
+            "udp://@239.1.1.1:5002",
+            "https://example.com/a.m3u8",
+        ] {
+            let action = HostAction::OpenStream { url: url.into() };
+            assert_eq!(action.permission(), Permission::OpenStream);
+            assert!(action.validate().is_ok(), "{url}");
+        }
+        for url in ["file:///C:/a.mp4", "rtsp://example.com/a", "rtp://a\nb", ""] {
+            assert!(stream_url(url) == false, "{url}");
+        }
+    }
 }

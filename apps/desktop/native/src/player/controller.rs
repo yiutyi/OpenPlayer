@@ -96,6 +96,15 @@ use super::{
     ui_state::{HistoryEntry, NamedItem, UiState},
 };
 
+#[cfg(windows)]
+pub(super) fn allow_multiple_instances_enabled() -> bool {
+    preferences::allow_multiple_instances_enabled()
+}
+
+pub(super) fn pending_open_file() -> PathBuf {
+    preferences::pending_open_path()
+}
+
 const SETTINGS_DELAY: Duration = Duration::from_millis(350);
 const HISTORY_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -700,6 +709,15 @@ impl Controller {
                 } else {
                     self.queue.previous(self.repeat())
                 };
+                // No playlist neighbour: walk the current file's directory instead.
+                let index = index.or_else(|| {
+                    self.expand_queue_to_directory();
+                    if forward {
+                        self.queue.next(self.repeat())
+                    } else {
+                        self.queue.previous(self.repeat())
+                    }
+                });
                 if let Some(index) = index {
                     self.open_step(index, forward, true)?;
                 }
@@ -1149,6 +1167,7 @@ impl Controller {
         self.ui.loop_mode.clone_from(&self.playback.loop_mode);
         self.ui.shuffle = self.playback.shuffle;
         self.queue.set_shuffle(self.playback.shuffle);
+        self.ui.recursive_folders = self.playback.recursive_folders;
         self.ui.video_fill = self.playback.video_fill;
         self.ui.time_display_frames = self.playback.time_display_mode == "frames";
         self.ui.software_decode = self.playback.hwdec_mode == "software";
@@ -1387,8 +1406,8 @@ impl Controller {
                     self.persist_history();
                 }
                 let repeat = self.repeat();
-                let next = if sample.eof {
-                    self.queue.next(repeat)
+                let next = if sample.eof && !self.session.ended() {
+                    self.eof_target(repeat)
                 } else {
                     None
                 };
@@ -1492,6 +1511,7 @@ impl Controller {
                 .tracks
                 .iter()
                 .any(|track| track.kind == "video" && track.selected);
+        self.ui.music_cover = audio.is_some() && selected_albumart_present(mpv);
         self.ui.fps = backend::frame_rate(mpv);
         self.ui.subtitle_delay = mpv.get_property::<f64>("sub-delay").unwrap_or(0.);
     }
@@ -1590,6 +1610,7 @@ impl Controller {
         self.ui.position = 0.;
         self.ui.duration = 0.;
         self.ui.audio_only = false;
+        self.ui.music_cover = false;
         self.ui.audio_codec = None;
         self.ui.video_aspect_ratio = None;
         self.ui.subtitle_delay = 0.;
@@ -1702,8 +1723,61 @@ impl Controller {
             self.ui.upcoming = upcoming.into();
         }
         self.ui.queue_index = self.queue.selected();
-        self.ui.queued_previous = self.queue.previous(self.repeat()).is_some();
-        self.ui.queued_next = self.queue.next(self.repeat()).is_some();
+        let mut previous = self.queue.previous(self.repeat()).is_some();
+        let mut next = self.queue.next(self.repeat()).is_some();
+        // A lone file can still move to its neighbours in the same directory.
+        if !(previous && next)
+            && let Some(listing) = self
+                .queue
+                .selected()
+                .and_then(|index| self.queue.entries().get(index))
+                .and_then(|media| directory_listing_for(media, self.ui.recursive_folders))
+        {
+            previous |= listing.position > 0;
+            next |= listing.position + 1 < listing.entries.len();
+            next |= self.ui.shuffle && listing.entries.len() > 1;
+        }
+        next |= self.ui.shuffle && self.queue.entries().len() > 1;
+        self.ui.queued_previous = previous;
+        self.ui.queued_next = next;
+    }
+
+    /// Replace the queue with the media files beside the current local file so
+    /// navigation can continue through the containing directory without a
+    /// playlist. The current file stays selected.
+    fn expand_queue_to_directory(&mut self) -> bool {
+        let Some(media) = self.current.clone().or_else(|| {
+            self.queue
+                .selected()
+                .and_then(|index| self.queue.entries().get(index).cloned())
+        }) else {
+            return false;
+        };
+        let Some(listing) = directory_listing_for(&media, self.ui.recursive_folders) else {
+            return false;
+        };
+        let mut queue = PlaybackQueue::new(listing.entries);
+        queue.select(listing.position);
+        self.queue = queue;
+        self.private_queue |= self.ui.incognito;
+        self.refresh_queue_items();
+        true
+    }
+
+    /// Next queue index when the active file ends. Upstream 4.2+ already owns
+    /// shuffle order, round history and the `through` ("播放完整列表") mode; the
+    /// OpenPlayer-custom part is walking the current file's folder when a lone
+    /// file reaches EOF with `through` selected, so 自动连播 keeps working for a
+    /// single opened file.
+    fn eof_target(&mut self, repeat: Repeat) -> Option<usize> {
+        let next = self.queue.next(repeat);
+        if next.is_none()
+            && matches!(repeat, Repeat::Through)
+            && self.expand_queue_to_directory()
+        {
+            return self.queue.next(repeat);
+        }
+        next
     }
 
     pub(super) fn open_catalog_item(
@@ -1940,7 +2014,9 @@ impl Controller {
             || update.hwdec_mode.is_some()
             || update.playback_speed.is_some()
             || update.video_fill.is_some()
-            || update.time_display_mode.is_some())
+            || update.time_display_mode.is_some()
+            || update.shuffle.is_some()
+            || update.recursive_folders.is_some())
             && let Err(error) = self.store().and_then(|mut store| {
                 store
                     .update_settings(update.clone())
@@ -1954,11 +2030,137 @@ impl Controller {
     }
 }
 
+/// True when mpv is presenting an embedded album-art video track (cover).
+fn selected_albumart_present(mpv: &Mpv) -> bool {
+    let count = mpv
+        .get_property::<i64>("track-list/count")
+        .unwrap_or_default()
+        .clamp(0, 1000);
+    (0..count).any(|index| {
+        let key = format!("track-list/{index}");
+        mpv.get_property::<String>(&format!("{key}/type"))
+            .is_ok_and(|kind| kind == "video")
+            && mpv
+                .get_property::<bool>(&format!("{key}/albumart"))
+                .unwrap_or(false)
+            && mpv
+                .get_property::<bool>(&format!("{key}/selected"))
+                .unwrap_or(false)
+    })
+}
+
 fn local_media_directory(path: &str) -> Option<PathBuf> {
     std::path::absolute(path)
         .ok()?
         .parent()
         .map(Path::to_path_buf)
+}
+
+/// Strip a Windows verbatim prefix so the path can be listed and compared
+/// against `fs::read_dir` results.
+fn plain_local_path(path: &str) -> String {
+    #[cfg(windows)]
+    {
+        media::mpv_path(path.to_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_owned()
+    }
+}
+
+/// Supported media files beside a local file (including subdirectories),
+/// together with that file's own position.
+struct DirectoryListing {
+    entries: Vec<Media>,
+    position: usize,
+}
+
+/// Media files under `root`, walking subdirectories depth-first. Each folder's
+/// entries are ordered naturally by name so the sequence is stable on every
+/// run. Symlinks are skipped instead of followed to avoid cycles.
+fn collect_directory_media(root: &Path, recursive: bool) -> Vec<PathBuf> {
+    if !recursive {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return Vec::new();
+        };
+        let mut files: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                let path = entry.path();
+                (kind.is_file() && crate::media_paths::is_supported_media_path(&path))
+                    .then(|| (entry.file_name().to_string_lossy().into_owned(), path))
+            })
+            .collect();
+        files.sort_by_cached_key(|(name, _)| {
+            let folded = name.to_lowercase();
+            (crate::media_paths::natural_name_key(&folded), folded)
+        });
+        return files.into_iter().map(|(_, path)| path).collect();
+    }
+
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+        if depth > 32 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut items: Vec<(String, PathBuf, bool)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                let path = entry.path();
+                if kind.is_dir() {
+                    Some((entry.file_name().to_string_lossy().into_owned(), path, true))
+                } else if kind.is_file() && crate::media_paths::is_supported_media_path(&path) {
+                    Some((
+                        entry.file_name().to_string_lossy().into_owned(),
+                        path,
+                        false,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        items.sort_by_cached_key(|(name, _, _)| {
+            let folded = name.to_lowercase();
+            (crate::media_paths::natural_name_key(&folded), folded)
+        });
+        for (_, path, is_dir) in items {
+            if is_dir {
+                walk(&path, out, depth + 1);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    walk(root, &mut files, 0);
+    files
+}
+
+fn directory_listing_for(media: &Media, recursive: bool) -> Option<DirectoryListing> {
+    if media.network {
+        return None;
+    }
+    let source = plain_local_path(&media.source);
+    let directory = local_media_directory(&source)?;
+    let paths = collect_directory_media(&directory, recursive);
+    if paths.len() < 2 {
+        return None;
+    }
+    let position = paths
+        .iter()
+        .position(|path| media::same_local_path(path, Path::new(&source)))?;
+    let entries = paths
+        .into_iter()
+        .map(|path| Media::local(plain_local_path(&path.to_string_lossy())))
+        .collect();
+    Some(DirectoryListing { entries, position })
 }
 
 impl Drop for Controller {

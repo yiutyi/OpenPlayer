@@ -504,6 +504,8 @@ impl PlayerView {
             #[cfg(target_os = "linux")]
             ("highPrecisionColor", ui.high_precision_color, false),
             ("quietKeyboard", ui.quiet_keyboard, false),
+            ("recursiveFolders", ui.recursive_folders, true),
+            ("allowMultipleInstances", ui.allow_multiple_instances, false),
             ("incognito", ui.incognito, false),
         ] {
             native(

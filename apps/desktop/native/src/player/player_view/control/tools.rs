@@ -18,7 +18,7 @@ impl PlayerView {
         let tracks=ui.tracks.iter().map(|t|json!({"id":t.id,"kind":if t.kind=="sub"{"subtitle"}else{&t.kind},"selected":t.selected,"language":t.language,"codec":t.codec})).collect::<Vec<_>>();
         let title = ui.queue_index.map(|i| self.queue_title(i));
         json!({"title":title,"recording":self.controller.recording(),"finalizing":self.controller.recording_finalizing(),"wall":self.wall_state(),"mediaGeneration":self.controller.media_generation(),"loaded":ui.loaded,"loading":ui.loading,"playing":ui.playing,
-            "position":ui.position,"duration":ui.duration,"volume":ui.volume,"muted":ui.muted,"speed":ui.speed,"loop":ui.loop_mode,
+            "position":ui.position,"duration":ui.duration,"volume":ui.volume,"muted":ui.muted,"speed":ui.speed,"loop":ui.loop_mode,"shuffle":ui.shuffle,
             "tracks":tracks,"queueIndex":ui.queue_index,"queueSize":ui.queue.len(),"subtitleDelay":ui.subtitle_delay,
             "queueRevision":ui.queue_revision,"currentId":ui.queue_id(),"shuffle":ui.shuffle,"sortPending":self.queue_sort_pending(),
             "videoFill":ui.video_fill,"softwareDecode":ui.software_decode,"language":ui.language,"quietKeyboard":ui.quiet_keyboard,

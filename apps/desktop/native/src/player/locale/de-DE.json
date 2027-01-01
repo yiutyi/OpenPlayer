@@ -51,6 +51,7 @@
     "home": "Startseite",
     "info": "Info",
     "more": "Mehr",
+    "music": "Musik",
     "palette": "Palette",
     "pin": "Anheften",
     "record": "Aufnahme",
@@ -472,6 +473,7 @@
     "storage": "Plugin-Einstellungen speichern",
     "export": "Lokale Medienausschnitte exportieren",
     "openStream": "Streams öffnen",
+    "playerCommand": "Player steuern: Zufall, automatische Wiedergabe und Design",
     "capture": "Medien erfassen und aufnehmen",
     "subtitleStyle": "Untertitel gestalten",
     "frameGeneration": "Einstellungen für Frame-Generierung öffnen",
@@ -876,7 +878,11 @@
       "emptyPlugins": "Kein Plugin bietet Wiedergabeschaltflächen an.",
       "decode": "Dekodierungsmodus",
       "description": "Wählen Sie die Schaltflächen für die Wiedergabeleiste. Bei schmalen Fenstern erscheinen überzählige Schaltflächen unter „Weitere Steuerelemente“.",
-      "manage": "Wiedergabeleiste anpassen"
+      "manage": "Wiedergabeleiste anpassen",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Darstellung",
@@ -943,7 +949,11 @@
       "alwaysShow": "Immer anzeigen",
       "seconds": "s",
       "quietKeyboard": "Steuerung bei Pfeiltasten ausgeblendet lassen",
-      "quietKeyboardDescription": "Links/rechts zum Springen und oben/unten für die Lautstärke blenden die unteren Steuerelemente nicht ein"
+      "quietKeyboardDescription": "Links/rechts zum Springen und oben/unten für die Lautstärke blenden die unteren Steuerelemente nicht ein",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Explorer-Vorschau",
@@ -1241,7 +1251,9 @@
     "maximizeWindow": "Fenster maximieren",
     "restore": "Fenster wiederherstellen",
     "close": "Fenster schließen",
-    "morePlaybackControls": "Weitere Steuerelemente"
+    "morePlaybackControls": "Weitere Steuerelemente",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Nur eine Zeile erlaubt. Einfügen abgebrochen.",

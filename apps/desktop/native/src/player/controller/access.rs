@@ -6,9 +6,12 @@ use anyhow::Result;
 use openplayer_isolation::{AccessMode, access_mode, configure_access};
 use std::collections::BTreeMap;
 
-// An unrecognized or missing preference always selects the sandbox. Version
+// An unrecognized preference value always selects the sandbox. Version
 // the acknowledgement independently so reading a notice cannot grant access.
 const ACCEPTED: &str = "full-access-v1";
+// OpenPlayer-custom: explicit sandbox choice is stored so that the custom
+// full-access default can be distinguished from a fresh profile.
+const SANDBOX: &str = "sandbox-v1";
 const SEEN: &str = "1";
 
 #[derive(Default)]
@@ -22,10 +25,17 @@ pub(in crate::player) struct MediaAccess {
 
 impl MediaAccess {
     pub(super) fn restore(&mut self, stored: &BTreeMap<&str, String>) {
-        self.next = if stored.get(MEDIA_ACCESS).is_some_and(|s| s == ACCEPTED) {
-            AccessMode::FullAccess
-        } else {
-            AccessMode::Sandbox
+        self.next = match stored.get(MEDIA_ACCESS).map(String::as_str) {
+            Some(ACCEPTED) => AccessMode::FullAccess,
+            Some(_) => AccessMode::Sandbox,
+            // OpenPlayer-custom: the 4.0.0 AppContainer worker cannot start
+            // when the app lives below the user profile (the default per-user
+            // install and portable locations), because the profile root grants
+            // no traverse access to AppContainer tokens. Default Windows
+            // installs to full access instead; choosing Sandbox in Settings
+            // stores "sandbox-v1" and is honoured after a restart.
+            None if cfg!(target_os = "windows") => AccessMode::FullAccess,
+            None => AccessMode::Sandbox,
         };
         self.notice = !self.full_requested() && stored.get(ACCESS_NOTICE).is_none_or(|s| s != SEEN);
     }
@@ -81,7 +91,10 @@ impl Controller {
     /// Called exclusively from native settings. Never forward a string command
     /// from an extension, the CLI or MCP into this consent path.
     pub(in crate::player) fn save_media_access(&mut self, mode: AccessMode) -> bool {
-        let value = (mode == AccessMode::FullAccess).then(|| ACCEPTED.to_owned());
+        let value = Some(match mode {
+            AccessMode::FullAccess => ACCEPTED.to_owned(),
+            AccessMode::Sandbox => SANDBOX.to_owned(),
+        });
         if let Err(error) = self.preferences.commit_access(value) {
             self.media_access.save_failed = true;
             eprintln!("OpenPlayer media access preference: {error:#}");
@@ -113,8 +126,17 @@ mod tests {
         }
         let mut state = MediaAccess::default();
         state.restore(&BTreeMap::new());
+        if cfg!(target_os = "windows") {
+            // OpenPlayer-custom: Windows defaults to full access when the
+            // preference is missing, and no sandbox notice is required.
+            assert!(state.full_requested());
+            assert!(!state.notice);
+        } else {
+            assert!(!state.full_requested());
+            assert!(state.notice);
+        }
+        state.restore(&BTreeMap::from([(MEDIA_ACCESS, SANDBOX.to_owned())]));
         assert!(!state.full_requested());
-        assert!(state.notice);
     }
 
     #[cfg(target_os = "linux")]
@@ -133,6 +155,8 @@ mod tests {
     fn media_access_failed_write_never_queues_consent() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let mut c = Controller::with_storage(directory.path().into(), vec![]);
+        c.media_access
+            .restore(&BTreeMap::from([(MEDIA_ACCESS, SANDBOX.to_owned())]));
         // Point at a directory so the immediate database transaction fails.
         c.preferences = super::super::preferences::Preferences::new(directory.path().into());
         assert!(!c.save_media_access(AccessMode::FullAccess));
@@ -148,6 +172,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let open = || Controller::with_storage(directory.path().into(), vec![]);
         let mut c = open();
+        assert!(c.save_media_access(Sandbox));
         c.dismiss_access_notice();
         c.preferences.flush()?;
         assert!(!open().media_access.notice);

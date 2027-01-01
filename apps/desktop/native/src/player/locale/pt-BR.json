@@ -51,6 +51,7 @@
     "home": "Início",
     "info": "Informações",
     "more": "Mais",
+    "music": "Música",
     "palette": "Paleta",
     "pin": "Fixar",
     "record": "Gravar",
@@ -472,6 +473,7 @@
     "storage": "Salvar preferências do plugin",
     "export": "Exportar trechos de mídias locais",
     "openStream": "Abrir transmissões",
+    "playerCommand": "Controlar o player: aleatório, reprodução automática e tema",
     "capture": "Capturar e gravar mídia",
     "subtitleStyle": "Formatar legendas",
     "frameGeneration": "Abrir configurações de geração de quadros",
@@ -876,7 +878,11 @@
       "emptyPlugins": "Nenhum plugin fornece botões de reprodução.",
       "decode": "Modo de decodificação",
       "description": "Escolha os botões da barra de reprodução. Quando a janela encolhe, os demais ficam em Mais controles.",
-      "manage": "Personalizar barra de reprodução"
+      "manage": "Personalizar barra de reprodução",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Aparência",
@@ -943,7 +949,11 @@
       "alwaysShow": "Sempre mostrar",
       "seconds": "s",
       "quietKeyboard": "Manter os controles ocultos ao usar as setas",
-      "quietKeyboardDescription": "As setas para navegar ou ajustar o volume não exibem os controles inferiores"
+      "quietKeyboardDescription": "As setas para navegar ou ajustar o volume não exibem os controles inferiores",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Prévia no Explorador",
@@ -1241,7 +1251,9 @@
     "maximizeWindow": "Maximizar janela",
     "restore": "Restaurar janela",
     "close": "Fechar janela",
-    "morePlaybackControls": "Mais controles de reprodução"
+    "morePlaybackControls": "Mais controles de reprodução",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Apenas uma linha. Colagem cancelada.",

@@ -51,6 +51,7 @@
     "home": "首頁",
     "info": "資訊",
     "more": "更多",
+    "music": "音樂",
     "palette": "調色盤",
     "pin": "置頂",
     "record": "錄影",
@@ -472,6 +473,7 @@
     "storage": "儲存外掛偏好",
     "export": "匯出本機媒體片段",
     "openStream": "開啟網路流",
+    "playerCommand": "控制播放器：隨機播放、自動連播、切換主題",
     "capture": "截圖和錄製媒體",
     "subtitleStyle": "調整字幕樣式",
     "frameGeneration": "開啟插幀設定",
@@ -876,7 +878,11 @@
       "emptyPlugins": "暫無外掛提供播放欄按鈕。",
       "decode": "解碼方式",
       "description": "選擇播放欄上顯示的按鈕。視窗變窄時，放不下的按鈕會移入「更多播放控制元件」。",
-      "manage": "自訂播放欄"
+      "manage": "自訂播放欄",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "外觀",
@@ -943,7 +949,11 @@
       "alwaysShow": "始終顯示",
       "seconds": "秒",
       "quietKeyboard": "使用方向鍵時不顯示播放列",
-      "quietKeyboardDescription": "左右調進度、上下調音量時不喚醒底部控制元件"
+      "quietKeyboardDescription": "左右調進度、上下調音量時不喚醒底部控制元件",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "資源管理器預覽",
@@ -1241,7 +1251,9 @@
     "maximizeWindow": "最大化視窗",
     "restore": "還原視窗",
     "close": "關閉視窗",
-    "morePlaybackControls": "更多播放控制元件"
+    "morePlaybackControls": "更多播放控制元件",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "僅支援單行，未貼上",

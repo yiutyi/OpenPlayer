@@ -51,6 +51,7 @@
     "home": "Inicio",
     "info": "Información",
     "more": "Más",
+    "music": "Música",
     "palette": "Paleta",
     "pin": "Fijar",
     "record": "Grabar",
@@ -472,6 +473,7 @@
     "storage": "Guardar preferencias del plugin",
     "export": "Exportar fragmentos de contenido multimedia local",
     "openStream": "Abrir transmisiones",
+    "playerCommand": "Controlar el reproductor: aleatorio, reproducción automática y tema",
     "capture": "Capturar y grabar contenido multimedia",
     "subtitleStyle": "Dar estilo a los subtítulos",
     "frameGeneration": "Abrir los ajustes de generación de fotogramas",
@@ -876,7 +878,11 @@
       "emptyPlugins": "Ningún plugin aporta botones de reproducción.",
       "decode": "Modo de decodificación",
       "description": "Elige los botones que se muestran en la barra de reproducción. Los botones adicionales pasan a Más controles cuando la ventana se estrecha.",
-      "manage": "Personalizar la barra de reproducción"
+      "manage": "Personalizar la barra de reproducción",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Apariencia",
@@ -943,7 +949,11 @@
       "alwaysShow": "Mostrar siempre",
       "seconds": "s",
       "quietKeyboard": "Mantener los controles ocultos al usar las flechas",
-      "quietKeyboardDescription": "Los saltos a izquierda/derecha y el volumen arriba/abajo no despiertan los controles inferiores"
+      "quietKeyboardDescription": "Los saltos a izquierda/derecha y el volumen arriba/abajo no despiertan los controles inferiores",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "title": "Vista previa del Explorador",
@@ -1241,7 +1251,9 @@
     "maximizeWindow": "Maximizar",
     "restore": "Restaurar",
     "close": "Cerrar",
-    "morePlaybackControls": "Más controles"
+    "morePlaybackControls": "Más controles",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Solo se admite una línea. Se ha cancelado el pegado.",
