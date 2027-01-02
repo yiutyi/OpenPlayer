@@ -259,7 +259,10 @@ impl NativePlaybackControl {
     }
 
     fn inline_on_compact(self) -> bool {
-        matches!(self, Self::Open | Self::Volume | Self::Fullscreen)
+        matches!(
+            self,
+            Self::Open | Self::Previous | Self::Next | Self::Volume | Self::Fullscreen
+        )
     }
 
     pub(super) fn default_visible(self) -> bool {
@@ -368,8 +371,10 @@ mod tests {
         .into();
         let layout = PlaybackToolbarLayout::new(px(340.), &hidden, 3, &Order::default());
         assert!(layout.has_overflow);
+        // Transport arrows stay inline beside the timeline even on narrow windows.
+        assert!(layout.timeline_contains(NativePlaybackControl::Next));
         assert!(
-            layout
+            !layout
                 .native_overflow
                 .contains(&NativePlaybackControl::Next)
         );

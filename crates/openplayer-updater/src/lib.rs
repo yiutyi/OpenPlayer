@@ -559,7 +559,9 @@ impl Source {
         let source = self.clone();
         let builder = Client::builder()
             .user_agent(concat!("OpenPlayer/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(8))
+            // OpenPlayer-custom: slow cross-border routes to github.com can
+            // take well over 8 s just to complete the TCP handshake.
+            .connect_timeout(Duration::from_secs(20))
             .referer(false)
             .redirect(Policy::custom(move |attempt| {
                 if attempt.previous().len() < 5 && source.allows(attempt.url()) {

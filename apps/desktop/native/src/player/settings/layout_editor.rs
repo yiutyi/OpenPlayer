@@ -960,7 +960,11 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(keys(native.preview(&order, Some(&narrow))), ["toggleMute"]);
-        assert!(timeline.preview(&order, Some(&narrow)).is_empty());
+        // The previous/next arrows stay inline beside the timeline even at narrow widths.
+        assert_eq!(
+            keys(timeline.preview(&order, Some(&narrow))),
+            ["previous", "next"]
+        );
         assert_eq!(
             keys(plugins.preview(&order, Some(&narrow))),
             ["plugin:b", "plugin:c"]

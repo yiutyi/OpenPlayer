@@ -366,7 +366,8 @@ fn snapshots_share_lists_and_keep_previous_selection_and_bindings() -> Result<()
     assert!(Arc::ptr_eq(&first.shortcut_rows, &second.shortcut_rows));
     assert_eq!(first.queue_index, Some(0));
     assert_eq!(second.queue_index, Some(1));
-    assert!(!second.queued_next);
+    // The custom folder walk keeps Next available: c.mp4 sits beside b.mp4.
+    assert!(second.queued_next);
     controller.action("loop", json!("all"))?;
     assert!(controller.ui.queued_next);
     controller.execute(PlaybackCommand::Next)?;
@@ -432,6 +433,38 @@ fn edits_preserve_playing_identity_navigation_and_private_preferences() -> Resul
     let c = test_controller(profile.path())?;
     assert!(c.ui.shuffle);
     assert_eq!(c.ui.loop_mode, "all");
+    Ok(())
+}
+
+#[test]
+fn next_walks_the_current_folder_and_shuffle_keeps_previous_history() -> Result<()> {
+    let profile = tempfile::tempdir()?;
+    let mut controller = test_controller(profile.path())?;
+    for name in ["a.mp4", "b.mp4", "c.mp4"] {
+        fs::write(profile.path().join(name), [])?;
+    }
+    let b = profile.path().join("b.mp4").to_string_lossy().into_owned();
+    // Open a lone file: the queue starts with just that item.
+    controller.execute(PlaybackCommand::Open(vec![b]))?;
+    assert_eq!(controller.ui.queue.len(), 1);
+    // Next expands the queue to the sibling files before advancing.
+    controller.execute(PlaybackCommand::Next)?;
+    assert_eq!(controller.ui.queue.len(), 3);
+    assert_eq!(controller.ui.queue_index, Some(2));
+    assert!(
+        controller
+            .playlist_path(false, 2)
+            .is_some_and(|path| path.ends_with("c.mp4"))
+    );
+    controller.execute(PlaybackCommand::Previous)?;
+    assert_eq!(controller.ui.queue_index, Some(1));
+    // Shuffle jumps elsewhere; Previous then returns to the item just played.
+    controller.action("toggleShuffle", json!(null))?;
+    assert!(controller.ui.shuffle);
+    controller.execute(PlaybackCommand::Next)?;
+    assert_ne!(controller.ui.queue_index, Some(1));
+    controller.execute(PlaybackCommand::Previous)?;
+    assert_eq!(controller.ui.queue_index, Some(1));
     Ok(())
 }
 

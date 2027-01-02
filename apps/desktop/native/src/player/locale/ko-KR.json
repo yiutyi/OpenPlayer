@@ -51,6 +51,7 @@
     "home": "홈",
     "info": "정보",
     "more": "더 보기",
+    "music": "음악",
     "palette": "팔레트",
     "pin": "고정",
     "record": "녹화",
@@ -489,6 +490,7 @@
     "storage": "플러그인 설정 저장",
     "export": "로컬 미디어 일부 내보내기",
     "openStream": "스트림 열기",
+    "playerCommand": "플레이어 제어: 셔플, 다음 자동 재생, 테마 전환",
     "capture": "미디어 캡처 및 녹화",
     "subtitleStyle": "자막 스타일 변경",
     "frameGeneration": "프레임 생성 설정 열기",
@@ -895,7 +897,11 @@
       "emptyPlugins": "재생 버튼을 제공하는 플러그인이 없습니다.",
       "decode": "디코딩 모드",
       "description": "재생 막대에 표시할 버튼을 선택하세요. 창이 좁아지면 남는 버튼이 ‘기타 컨트롤’로 이동합니다.",
-      "manage": "재생 막대 맞춤 설정"
+      "manage": "재생 막대 맞춤 설정",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "화면 구성",
@@ -964,7 +970,11 @@
       "alwaysShow": "항상 표시",
       "seconds": "초",
       "quietKeyboard": "방향키 사용 시 컨트롤 숨김 유지",
-      "quietKeyboardDescription": "좌우 키로 탐색하거나 상하 키로 음량을 조절해도 하단 컨트롤이 나타나지 않습니다"
+      "quietKeyboardDescription": "좌우 키로 탐색하거나 상하 키로 음량을 조절해도 하단 컨트롤이 나타나지 않습니다",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "verbEmpty": "탐색기에 OpenPlayer 항목이 없습니다.",
@@ -1289,7 +1299,9 @@
     "maximizeWindow": "창 최대화",
     "restore": "창 복원",
     "close": "창 닫기",
-    "morePlaybackControls": "기타 컨트롤"
+    "morePlaybackControls": "기타 컨트롤",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "한 줄만 입력할 수 있습니다. 붙여넣기를 취소했습니다.",

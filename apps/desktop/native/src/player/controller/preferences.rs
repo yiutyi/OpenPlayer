@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 pub(super) const LAYOUT: &str = "emptyWindowLayout";
 pub(super) const APPEARANCE: &str = "nativeThemeChoice";
 pub(super) const ACCENT: &str = "accentOverride";
+pub(super) const THEME: &str = "themeId";
 pub(super) const LANGUAGE: &str = "languageMode";
 pub(super) const INCOGNITO: &str = "incognitoMode";
 #[cfg(windows)]
@@ -58,6 +59,7 @@ pub(super) const SUBTITLE_STYLE: &str = "nativeSubtitleStyle";
 pub(super) const FRAME_GENERATION_RESOLUTION: &str = "nativeFrameGenerationResolution";
 pub(super) const NEURAL_RENDERING: &str = "nativeNeuralRendering";
 pub(super) const COMPUTE_GPUS: &str = "nativeComputeGpus";
+pub(super) const ALLOW_MULTIPLE_INSTANCES: &str = "allowMultipleInstances";
 pub(super) const DEFAULT_TITLEBAR_OPACITY: f64 = 0.42;
 pub(super) const DEFAULT_TRANSPORT_OPACITY: f64 = 0.70;
 
@@ -170,6 +172,24 @@ pub(super) fn storage_directory() -> PathBuf {
         .join("storage")
 }
 
+/// Whether the user opted into running several player windows at once.
+#[cfg(windows)]
+pub(super) fn allow_multiple_instances_enabled() -> bool {
+    let path = storage_directory().join("openplayer-settings.redb");
+    openplayer_storage::settings(&path, [ALLOW_MULTIPLE_INSTANCES])
+        .ok()
+        .is_some_and(|stored| {
+            stored
+                .get(ALLOW_MULTIPLE_INSTANCES)
+                .is_some_and(|value| value == "true")
+        })
+}
+
+/// Files handed over by a second launch to the primary instance.
+pub(super) fn pending_open_path() -> PathBuf {
+    storage_directory().join("pending-open.txt")
+}
+
 pub(super) struct Preferences {
     path: PathBuf,
     // Refresh the settings index only on configuration edits, never on playback ticks.
@@ -200,6 +220,7 @@ impl Preferences {
                 ACCENT,
                 APPEARANCE,
                 LAYOUT,
+                THEME,
                 LANGUAGE,
                 INCOGNITO,
                 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -242,6 +263,7 @@ impl Preferences {
                 FRAME_GENERATION_RESOLUTION,
                 NEURAL_RENDERING,
                 COMPUTE_GPUS,
+                ALLOW_MULTIPLE_INSTANCES,
             ],
         )
     }

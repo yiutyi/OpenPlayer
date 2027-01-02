@@ -51,6 +51,7 @@
     "home": "Home",
     "info": "Info",
     "more": "More",
+    "music": "Music",
     "palette": "Palette",
     "pin": "Pin",
     "record": "Record",
@@ -489,6 +490,7 @@
     "storage": "Save plugin preferences",
     "export": "Export local media excerpts",
     "openStream": "Open streams",
+    "playerCommand": "Control the player: shuffle, autoplay next and theme cycle",
     "capture": "Capture and record media",
     "subtitleStyle": "Style subtitles",
     "frameGeneration": "Open frame generation settings",
@@ -895,7 +897,11 @@
       "emptyPlugins": "No plugins provide playback buttons.",
       "decode": "Decoding mode",
       "description": "Choose the buttons shown on the playback bar. Extra buttons move into More controls as the window narrows.",
-      "manage": "Customize playback bar"
+      "manage": "Customize playback bar",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "Appearance",
@@ -964,7 +970,11 @@
       "alwaysShow": "Always show",
       "seconds": "s",
       "quietKeyboard": "Keep controls hidden when using arrow keys",
-      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls"
+      "quietKeyboardDescription": "Left/right seeking and up/down volume do not wake the bottom controls",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "verbEmpty": "No OpenPlayer commands in File Explorer.",
@@ -1289,7 +1299,9 @@
     "maximizeWindow": "Maximize window",
     "restore": "Restore window",
     "close": "Close window",
-    "morePlaybackControls": "More playback controls"
+    "morePlaybackControls": "More playback controls",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "Single line only. Paste canceled.",

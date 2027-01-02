@@ -322,7 +322,25 @@ impl PlayerView {
                 view.end_install();
                 let status = match result {
                     Ok(registry) => {
+                        // An approved update keeps the enablement the user already
+                        // granted: the new content gets a fresh approval key, so
+                        // carry the old choice over before the registry swaps.
+                        let was_enabled = view.plugins.registry.as_ref().is_some_and(|old| {
+                            old.approval_key(&id).is_some_and(|key| {
+                                view.controller.plugin_enabled(key, old.is_bundled(&id))
+                            })
+                        });
                         view.replace_plugin_registry(registry, cx);
+                        if was_enabled
+                            && let Some(key) = view
+                                .plugins
+                                .registry
+                                .as_ref()
+                                .and_then(|registry| registry.approval_key(&id))
+                                .map(str::to_owned)
+                        {
+                            view.controller.set_plugin_enabled(&key, true);
+                        }
                         UpdateStatus::Updated
                     }
                     Err(error) => UpdateStatus::Failed(format!("{error:#}")),

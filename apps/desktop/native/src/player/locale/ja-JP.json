@@ -51,6 +51,7 @@
     "home": "ホーム",
     "info": "情報",
     "more": "その他",
+    "music": "音楽",
     "palette": "パレット",
     "pin": "固定",
     "record": "録画",
@@ -489,6 +490,7 @@
     "storage": "プラグイン設定を保存",
     "export": "ローカルメディアの一部を書き出す",
     "openStream": "ストリームを開く",
+    "playerCommand": "プレイヤーを操作：シャッフル、自動次曲、テーマ切替",
     "capture": "メディアをキャプチャ・録画",
     "subtitleStyle": "字幕スタイルを変更",
     "frameGeneration": "フレーム生成設定を開く",
@@ -895,7 +897,11 @@
       "emptyPlugins": "再生ボタンを提供するプラグインはありません。",
       "decode": "デコードモード",
       "description": "再生バーに表示するボタンを選択します。ウィンドウが狭くなると、収まらないボタンは「その他の操作」に移ります。",
-      "manage": "再生バーをカスタマイズ"
+      "manage": "再生バーをカスタマイズ",
+      "order": "Button order",
+      "orderDescription": "Use the arrows to move playback bar buttons earlier or later. The play button stays fixed between the two groups.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "appearance": {
       "title": "外観",
@@ -964,7 +970,11 @@
       "alwaysShow": "常に表示",
       "seconds": "秒",
       "quietKeyboard": "矢印キーの操作時はコントロールを表示しない",
-      "quietKeyboardDescription": "左右キーのシークや上下キーの音量調整で下部の操作バーを表示しません"
+      "quietKeyboardDescription": "左右キーのシークや上下キーの音量調整で下部の操作バーを表示しません",
+      "recursiveFolders": "Include subfolders",
+      "recursiveFoldersDescription": "Shuffle and current-folder autoplay also walk subfolders of the playing file.",
+      "allowMultipleInstances": "Allow multiple windows",
+      "allowMultipleInstancesDescription": "On by default only one player runs: launching it again brings the existing window to the front and opens files there. Enable this to allow several independent player windows. Takes effect on next launch."
     },
     "shellPreview": {
       "verbEmpty": "エクスプローラーに OpenPlayer の項目はありません。",
@@ -1289,7 +1299,9 @@
     "maximizeWindow": "ウィンドウを最大化",
     "restore": "ウィンドウを元に戻す",
     "close": "ウィンドウを閉じる",
-    "morePlaybackControls": "その他の操作"
+    "morePlaybackControls": "その他の操作",
+    "pinWindow": "Keep window on top",
+    "unpinWindow": "Stop keeping window on top"
   },
   "textInput": {
     "singleLine": "1 行のみ入力できます。貼り付けをキャンセルしました。",

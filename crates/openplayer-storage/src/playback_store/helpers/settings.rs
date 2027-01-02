@@ -25,6 +25,12 @@ pub(in crate::playback_store) fn merge_settings_update(
     if let Some(time_display_mode) = update.time_display_mode {
         settings.time_display_mode = normalize_time_display_mode(&time_display_mode);
     }
+    if let Some(shuffle) = update.shuffle {
+        settings.shuffle = shuffle;
+    }
+    if let Some(recursive_folders) = update.recursive_folders {
+        settings.recursive_folders = recursive_folders;
+    }
 }
 
 pub(in crate::playback_store) fn sanitize_playback_settings(
