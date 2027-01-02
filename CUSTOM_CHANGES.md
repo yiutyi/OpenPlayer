@@ -346,10 +346,11 @@ Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple S
 - 部署 4.5.0 魔改版到 `app\openPlayer\openplayer-desktop.exe` 与仓库 `dist\openplayer-desktop.exe`，与 `target/release` 三处 SHA-256 一致（`495d62e3…13e90`）。
 - 插件：`offline-plugins\custom\` 内 34 个 `4.0.1` 包保持不变；真实配置 `nativePluginEnablement` 无需改动。
 
-### 5. 实机验证
-- 部署版启动并传入 `test_tone.wav` 后成功加载播放（窗口渲染出音频舞台：文件名、编码 POM S16LE、进度 0:19/0:20）；CLI `--version` 为 4.5.0。
-- 由于操作时 Windows 桌面处于锁屏状态、合成点击/按键无法送达程序，**四个插件按钮点击、主题切换与电视频道播放的界面复核留待解锁后补充**（程序逻辑、插件包校验与自动化测试均已通过）。
+### 5. 实机验证（桌面解锁后完成）
+- 部署版 `openplayer-desktop.exe --version` 输出 `OpenPlayer 4.5.0`；启动并加载 `test_tone.wav` 后，窗口中渲染出自定义音频舞台（波形、音乐图标、文件名、`PCM S16LE` 与 `0:11/0:20` 进度），播放栏 4 个自定义插件按钮均可见。
+- 点击「随机播放」按钮：上游播放模式状态图标立即由随机交叉箭头变为顺序播放图标（图标区像素变化 368）；点击「自动连播」按钮：状态图标变为列表+播放三角（`toggleAutoplayNext` 切换 `through ↔ off`）；点击「切换主题」按钮：舞台背景色由 `(23,27,36)` 立即变为 `(36,39,58)`，整套配色随之切换；点击「电视频道」按钮：右侧打开「电视频道」侧栏，显示 `1-83 / 83` 个 `rtp://` 频道，点击首项「4K超清影视」(`rtp://225.1.1.156:5002`) 后成功切入组播视频画面。
+- 注：验证过程中切换了主题、随机与自动连播状态，用户可按需切回。
 
 ### 6. 推送与备份
-- GitHub：fork `yiutyi/OpenPlayer` 新增 `upgrade-4.5.0` 分支并切换为默认分支（详见下方推送记录）；`upgrade-4.3.0` / `upgrade-4.1.0` / `upgrade-4.0.0` 保留。
+- GitHub：fork `yiutyi/OpenPlayer` 新建 `upgrade-4.5.0` 分支并切换为默认分支，远端提交 `5de432b09f09e01e45d361165bcb005a427df2ec`（父提交 `b2a222b`，tree `d5397845ae709e65ab017adc1eac4bb12b7268e7` 与本地 `HEAD^{tree}` 一致，82 个文件变更通过 Git Data API 推送）；本地分支已同步到同一提交；`upgrade-4.3.0` / `upgrade-4.1.0` / `upgrade-4.0.0` 保留。
 - 备份：`OpenPlayer-custom-upgrade-4.5.0-full-2027-01-02.zip`、`-src-2027-01-02.zip`、`OpenPlayer-custom-all-branches-2027-01-02.bundle`，`README.txt` 同步更新。
