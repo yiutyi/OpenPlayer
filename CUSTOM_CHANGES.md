@@ -354,3 +354,14 @@ Windows 4K 内存约 -40%（`0fcdb42`）、Linux PipeWire/隔离渲染、Apple S
 ### 6. 推送与备份
 - GitHub：fork `yiutyi/OpenPlayer` 新建 `upgrade-4.5.0` 分支并切换为默认分支，远端提交 `5de432b09f09e01e45d361165bcb005a427df2ec`（父提交 `b2a222b`，tree `d5397845ae709e65ab017adc1eac4bb12b7268e7` 与本地 `HEAD^{tree}` 一致，82 个文件变更通过 Git Data API 推送）；本地分支已同步到同一提交；`upgrade-4.3.0` / `upgrade-4.1.0` / `upgrade-4.0.0` 保留。
 - 备份：`OpenPlayer-custom-upgrade-4.5.0-full-2027-01-02.zip`、`-src-2027-01-02.zip`、`OpenPlayer-custom-all-branches-2027-01-02.bundle`，`README.txt` 同步更新。
+
+### 7. 精简体积重编（2027-01-02，同日）
+- 现象：此前一直使用裸 `cargo build --release`（默认 opt-level=3、无 LTO、16 codegen units、不 strip），4.5.0 exe 为 106,479,532 字节（101.55 MiB）。解析 PE：`.text` 53.2 MiB、`.rdata` 10.4 MiB、`.pdata+.xdata` 5.2 MiB、其余节约 0.7 MiB；**文件尾部另有 32.05 MiB 未剥离的 COFF 符号表**（运行时不需要）。
+- 改按官方 Windows 打包配置 `apps/desktop/scripts/windows-release.toml`（`opt-level = "s"`、`lto = "thin"`、`codegen-units = 1`、`strip = "symbols"`，保留 unwind）执行：
+  `cargo build --release -p openplayer-desktop --bin openplayer-desktop --config apps/desktop/scripts/windows-release.toml`
+  编译 EXIT=0、**0 warnings**（日志 `.git/build450slim.log`，耗时约 29 分钟，依赖全量重编）。
+- 产物：`target/release/openplayer-desktop.exe` **29,385,728 字节（28.02 MiB，较原版 -72.4%）**，SHA-256 `6c83fc9dfb35e0fa466844d845e73e9cc85c533fbbbd9a79462fed9f9d739b2c`，`--version` 输出 `OpenPlayer 4.5.0`。
+- 部署：已替换 `app\openPlayer\openplayer-desktop.exe` 与仓库 `dist\openplayer-desktop.exe`，与 `target/release` 三处 SHA-256 一致；精简前的 4.5.0 exe 备份在 `app\_backup\2027-01-02\openplayer-desktop-4.5.0-unstripped.exe`（及 `-dist.exe`）。
+- 实机验证：启动并加载 `test_tone.wav` 正常渲染自定义音频舞台与 4 个插件按钮；点击「切换主题」按钮配色由 `(36,39,58)` 切到下一套主题，证明精简构建下插件宿主正常。验证后已通过配置库把主题恢复为 Ayu Mirage（`(23,27,36)`），播放设置保持 `loopMode=through`、`shuffle=false`，窗口尺寸恢复原状并正常退出。
+- 注：功能代码与 `upgrade-4.5.0` 分支提交未变（`885eb8e` + 本次文档说明提交），仅替换构建产物与压缩包。
+
